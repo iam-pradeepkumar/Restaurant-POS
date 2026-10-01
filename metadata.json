@@ -1,0 +1,6 @@
+{
+  "name": "Green Leaf Restaurant POS",
+  "description": "Production-quality role-based Restaurant POS web application for Green Leaf Restaurant with Waiter, Kitchen, Cashier, and Admin dashboards.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,203 @@
+export type UserRole = 'waiter' | 'kitchen' | 'cashier' | 'admin';
+
+export interface User {
+  id: string;
+  name: string;
+  role: UserRole;
+  employeeId: string;
+  password?: string;
+  avatar?: string;
+  phone?: string;
+  active: boolean;
+}
+
+export type TableStatus = 'Empty' | 'Active' | 'Pending'; // 'Pending' means Customer Finished / Bill Pending
+
+export type TableShape = 'rectangle' | 'square' | 'round' | 'long' | 'booth';
+
+export interface Table {
+  id: string;
+  number: number;
+  name: string;
+  capacity: number; // Max guest count
+  maxCapacity?: number; // Alias for capacity
+  shape?: TableShape;
+  section?: string; // e.g. "Main Hall", "AC Room", "Outdoor", "Terrace"
+  currentGuests: number;
+  status: TableStatus;
+  currentBillId?: string;
+  assignedWaiterId?: string;
+  customerName?: string;
+  customerPhone?: string;
+}
+
+export type MenuCategory = 'All' | 'Starters' | 'Main Course' | 'Beverages' | 'Desserts' | 'Breads';
+
+export interface RecipeIngredient {
+  stockItemId: string;
+  quantity: number; // amount used per item
+}
+
+export interface MenuItem {
+  id: string;
+  name: string;
+  category: MenuCategory;
+  price: number;
+  image: string;
+  isVeg: boolean;
+  available: boolean;
+  description?: string;
+  variant?: string; // e.g. "Regular", "Large"
+  recipe?: RecipeIngredient[];
+}
+
+export interface CartItem {
+  menuItemId: string;
+  name: string;
+  price: number;
+  quantity: number;
+  image: string;
+  variant?: string;
+}
+
+export type OrderStatus = 'Pending' | 'Preparing' | 'Ready' | 'Delivered';
+
+export interface OrderItem {
+  menuItemId: string;
+  name: string;
+  price: number;
+  quantity: number;
+  image?: string;
+  variant?: string;
+}
+
+export interface Order {
+  id: string;
+  orderNumber: number; // e.g. 1023
+  billId: string;
+  tableId: string;
+  tableName: string;
+  customerName?: string;
+  customerPhone?: string;
+  items: OrderItem[];
+  instructions?: string;
+  status: OrderStatus;
+  createdBy: string; // Waiter Name or ID
+  createdAt: string; // ISO string
+  updatedAt: string;
+}
+
+export type PaymentMode = 'Cash' | 'UPI' | 'Card';
+
+export interface Bill {
+  id: string;
+  tableId: string;
+  tableName: string;
+  customerName?: string;
+  customerPhone?: string;
+  orderIds: string[];
+  subtotal: number;
+  discountType: 'flat' | 'percentage';
+  discountValue: number;
+  discountAmount: number;
+  taxPercent: number;
+  taxAmount: number;
+  total: number;
+  paymentMode?: PaymentMode;
+  status: 'Open' | 'Paid';
+  paidAt?: string;
+  cashierName?: string;
+  notes?: string;
+  whatsappSent?: boolean;
+}
+
+export type StockCategory = 'Vegetables' | 'Meat' | 'Dairy' | 'Grains' | 'Spices' | 'Others';
+
+export interface StockItem {
+  id: string;
+  name: string;
+  category: StockCategory;
+  quantity: number;
+  unit: string; // 'kg' | 'liter' | 'packet' | 'g' | 'L' | 'ml' | 'pcs' | or custom unit
+  alertLevel: number;
+  unitPrice?: number; // Purchase price per unit in INR
+  image?: string;
+  lastUpdated: string;
+}
+
+export interface Payment {
+  id: string;
+  billId: string;
+  tableId: string;
+  tableName: string;
+  customerName?: string;
+  customerPhone?: string;
+  amount: number;
+  paymentMode: PaymentMode;
+  cashReceived?: number;
+  cashChange?: number;
+  upiTxnId?: string;
+  timestamp: string;
+  cashierName: string;
+}
+
+export interface Expense {
+  id: string;
+  title: string;
+  category: 'Stock / Ingredients' | 'Kitchen Gas & Fuel' | 'Staff Wages' | 'Rent & Utilities' | 'Maintenance' | 'Marketing' | 'Miscellaneous';
+  amount: number;
+  paymentMode: 'Cash' | 'UPI' | 'Bank Transfer';
+  date: string;
+  recordedBy: string;
+  notes?: string;
+  stockItemId?: string;
+}
+
+export interface RestockRecord {
+  id: string;
+  stockItemId: string;
+  stockItemName: string;
+  quantityAdded: number;
+  unit: string;
+  unitPrice: number;
+  totalCost: number;
+  supplier?: string;
+  timestamp: string;
+  performedBy: string;
+}
+
+export interface ActivityLog {
+  id: string;
+  type:
+    | 'order_received'
+    | 'order_status'
+    | 'stock_updated'
+    | 'stock_restocked'
+    | 'stock_used'
+    | 'menu_updated'
+    | 'staff_login'
+    | 'payment_received'
+    | 'table_seated'
+    | 'table_finished'
+    | 'bill_whatsapp_sent'
+    | 'expense_added';
+  title: string;
+  description: string;
+  timestamp: string;
+  iconType: 'order' | 'stock' | 'menu' | 'staff' | 'payment' | 'table' | 'whatsapp';
+}
+
+export interface RestaurantSettings {
+  restaurantName: string;
+  tagline: string;
+  address: string;
+  phone: string;
+  gstin: string;
+  gstPercent: number;
+  currency: string;
+  upiId: string;
+  upiName: string;
+  receiptFooter: string;
+  autoDeductStock: boolean;
+  soundAlerts: boolean;
+}
