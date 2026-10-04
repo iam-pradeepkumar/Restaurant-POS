@@ -1,7 +1,7 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { useRestaurant } from '../../context/RestaurantContext';
-import { Table, PaymentMode } from '../../types';
-import { formatINR, formatDate, formatTime } from '../../lib/formatters';
+import { Table, PaymentMode, MenuItem, Bill } from '../../types';
+import { formatINR, formatDate, formatTime, formatTimeFromIso } from '../../lib/formatters';
 import {
   Sprout,
   Users,
@@ -9,31 +9,17 @@ import {
   Banknote,
   QrCode,
   Percent,
-  CheckCircle,
   X,
   CreditCard,
-  User,
   LogOut,
-  RefreshCw,
   Plus,
-  MessageCircle,
-  Phone,
-  Send,
-  Copy,
-  ExternalLink,
   Edit2,
   Check,
-  Lock,
-  Download,
-  Share2,
-  FileText,
-  Sparkles,
-  Image as ImageIcon,
+  Search,
+  UtensilsCrossed,
+  Printer,
 } from 'lucide-react';
-import { Button } from '../../components/common/Button';
 import { Badge } from '../../components/common/Badge';
-import { QtyStepper } from '../../components/common/QtyStepper';
-import { generateBillImage, BillImageParams } from '../../lib/billImageGenerator';
 
 export const BillingView: React.FC = () => {
   const {
@@ -42,15 +28,15 @@ export const BillingView: React.FC = () => {
     tables,
     orders,
     bills,
+    menu,
     selectedTableId,
-    setSelectedTableId,
     payBill,
     applyDiscount,
-    freeTable,
     updateTableCustomer,
-    markBillWhatsAppSent,
+    createDirectBill,
     addToast,
     settings,
+    isCloudConnected,
   } = useRestaurant();
 
   // Live Clock
@@ -64,19 +50,25 @@ export const BillingView: React.FC = () => {
     selectedTableId || 'table-1'
   );
 
+  const [tableFilter, setTableFilter] = useState<'all' | 'active' | 'empty' | 'pending'>('all');
+
   // Modals
   const [showCashModal, setShowCashModal] = useState(false);
   const [showUpiModal, setShowUpiModal] = useState(false);
+  const [showCardModal, setShowCardModal] = useState(false);
   const [showDiscountModal, setShowDiscountModal] = useState(false);
-  const [showWhatsAppModal, setShowWhatsAppModal] = useState(false);
+  const [showDirectBillModal, setShowDirectBillModal] = useState(false);
   const [userDropdownOpen, setUserDropdownOpen] = useState(false);
 
-  // WhatsApp Modal View Toggle: 'photo' | 'message'
-  const [whatsappTab, setWhatsappTab] = useState<'photo' | 'message'>('photo');
-  const [generatedPhotoUrl, setGeneratedPhotoUrl] = useState<string>('');
-  const [generatedPhotoBlob, setGeneratedPhotoBlob] = useState<Blob | null>(null);
-  const [isGeneratingPhoto, setIsGeneratingPhoto] = useState<boolean>(false);
-  const [copiedPhoto, setCopiedPhoto] = useState<boolean>(false);
+  // Direct Counter Bill State
+  const [directCustName, setDirectCustName] = useState('');
+  const [directCustPhone, setDirectCustPhone] = useState('');
+  const [directNotes, setDirectNotes] = useState('');
+  const [directCategory, setDirectCategory] = useState('All');
+  const [directSearch, setDirectSearch] = useState('');
+  const [directItems, setDirectItems] = useState<
+    { menuItemId: string; name: string; price: number; quantity: number; image?: string; variant?: string }[]
+  >([]);
 
   // Cash modal state
   const [cashReceived, setCashReceived] = useState<number>(0);
@@ -84,44 +76,66 @@ export const BillingView: React.FC = () => {
   // Discount modal state
   const [discountType, setDiscountType] = useState<'flat' | 'percentage'>('percentage');
   const [discountVal, setDiscountVal] = useState<number>(10);
-  const [splitCount, setSplitCount] = useState<number>(1);
 
-  // Customer phone edit state for cashier
+  // Customer info edit state
   const [editingCustomer, setEditingCustomer] = useState(false);
   const [customPhone, setCustomPhone] = useState('');
   const [customName, setCustomName] = useState('');
-  const [copiedText, setCopiedText] = useState(false);
 
-  // Snapshot of last paid bill for instant WhatsApp dispatch
-  const [lastPaidBillInfo, setLastPaidBillInfo] = useState<{
-    billNo: string;
-    tableName: string;
-    customerName: string;
-    customerPhone: string;
-    items: { name: string; price: number; quantity: number }[];
-    subtotal: number;
-    discountAmount: number;
-    taxAmount: number;
-    total: number;
-    paymentMode: string;
-    paidAt: string;
-  } | null>(null);
+  // Multi-party active selection
+  const [activePartyId, setActivePartyId] = useState<string | null>(null);
 
-  // Active table and bill
+  // Active table resolution
   const currentTable = tables.find((t) => t.id === activeTabTableId) || tables[0];
-  const currentBill = bills.find((b) => b.tableId === currentTable?.id && b.status === 'Open');
-  const recentTableOrder = orders.find((o) => o.tableId === currentTable?.id && o.customerPhone);
+  const isCurrentTableEmpty = !currentTable || currentTable.status === 'Empty';
+  const tableParties = (!isCurrentTableEmpty && currentTable?.parties) ? currentTable.parties : [];
 
-  // Robust customer phone resolution
+  // Auto-sync activePartyId when table or parties change
+  useEffect(() => {
+    if (!isCurrentTableEmpty && tableParties.length > 0) {
+      const exists = tableParties.some((p) => p.id === activePartyId);
+      if (!exists) {
+        // Prefer party with open bill
+        const partyWithBill = tableParties.find((p) =>
+          bills.some(
+            (b) =>
+              (b.id === p.billId || (b.partyId === p.id && b.tableId === currentTable.id)) &&
+              b.status === 'Open'
+          )
+        );
+        setActivePartyId(partyWithBill?.id || tableParties[0].id);
+      }
+    } else {
+      setActivePartyId(null);
+    }
+  }, [activeTabTableId, tableParties, activePartyId, bills, currentTable?.id, isCurrentTableEmpty]);
+
+  const activeParty = (!isCurrentTableEmpty && tableParties.length > 0)
+    ? tableParties.find((p) => p.id === activePartyId) || tableParties[0]
+    : undefined;
+
+  // Resolve SEPARATE open bill for the selected customer party (or table fallback) ONLY if table is NOT Empty
+  const currentBill: Bill | undefined = isCurrentTableEmpty
+    ? undefined
+    : activeParty
+    ? bills.find(
+        (b) =>
+          ((activeParty.billId && b.id === activeParty.billId) ||
+            (activeParty.id && b.partyId === activeParty.id && b.tableId === currentTable?.id)) &&
+          b.status === 'Open'
+      )
+    : bills.find((b) => (b.id === currentTable?.currentBillId || b.tableId === currentTable?.id) && b.status === 'Open');
+
+  // Customer phone / name resolution
   const detectedCustomerPhone =
+    activeParty?.customerPhone ||
     currentBill?.customerPhone ||
-    currentTable?.customerPhone ||
-    recentTableOrder?.customerPhone ||
+    (!isCurrentTableEmpty ? currentTable?.customerPhone : '') ||
     '';
   const detectedCustomerName =
+    activeParty?.customerName ||
     currentBill?.customerName ||
-    currentTable?.customerName ||
-    recentTableOrder?.customerName ||
+    (!isCurrentTableEmpty ? currentTable?.customerName : '') ||
     '';
 
   useEffect(() => {
@@ -135,33 +149,49 @@ export const BillingView: React.FC = () => {
     } else {
       setCustomName('');
     }
-  }, [activeTabTableId, detectedCustomerPhone, detectedCustomerName]);
+  }, [activeTabTableId, activePartyId, detectedCustomerPhone, detectedCustomerName]);
 
-  // Retrieve ONLY orders belonging to the CURRENT OPEN BILL for this table.
-  const tableOrders =
-    currentBill && currentBill.status === 'Open'
-      ? orders.filter((o) => currentBill.orderIds.includes(o.id))
-      : [];
+  // Retrieve ONLY orders belonging to the CURRENT OPEN BILL and active party
+  // If table is EMPTY, tableOrders is strictly []
+  const tableOrders = isCurrentTableEmpty
+    ? []
+    : activeParty
+    ? orders.filter(
+        (o) =>
+          o.tableId === currentTable?.id &&
+          (o.partyId === activeParty.id ||
+            (currentBill && (currentBill.orderIds || []).includes(o.id)) ||
+            (activeParty.billId && o.billId === activeParty.billId)) &&
+          (!o.billId || bills.find((b) => b.id === o.billId)?.status === 'Open')
+      )
+    : currentBill && currentBill.status === 'Open'
+    ? orders.filter(
+        (o) =>
+          (currentBill.orderIds || []).includes(o.id) ||
+          o.billId === currentBill.id ||
+          (o.tableId === currentTable?.id && (!o.billId || bills.find((b) => b.id === o.billId)?.status === 'Open'))
+      )
+    : [];
 
-  // Collect and aggregate items across current active open orders for this table
+  // Collect and aggregate items across current active open orders for this table/party
   const aggregatedItemsMap = new Map<
     string,
     { key: string; name: string; variant?: string; price: number; quantity: number; image?: string; orderId: string }
   >();
 
   tableOrders.forEach((ord) => {
-    ord.items.forEach((it) => {
+    (ord.items || []).forEach((it) => {
       const key = `${it.menuItemId}-${it.price}`;
       const existing = aggregatedItemsMap.get(key);
       if (existing) {
-        existing.quantity += it.quantity;
+        existing.quantity += Number(it.quantity) || 1;
       } else {
         aggregatedItemsMap.set(key, {
           key,
           name: it.name,
           variant: it.variant || 'Regular',
-          price: it.price,
-          quantity: it.quantity,
+          price: Number(it.price) || 0,
+          quantity: Number(it.quantity) || 1,
           image: it.image,
           orderId: ord.id,
         });
@@ -169,23 +199,30 @@ export const BillingView: React.FC = () => {
     });
   });
 
-  const billItems = Array.from(aggregatedItemsMap.values());
+  const billItems = isCurrentTableEmpty ? [] : Array.from(aggregatedItemsMap.values());
 
-  // Dynamic computation
-  const computedSubtotal = billItems.reduce((acc, it) => acc + it.price * it.quantity, 0);
+  // Dynamic computation - strictly 0 if table is Empty
+  const itemsSubtotal = billItems.reduce((acc, it) => acc + it.price * it.quantity, 0);
+  const computedSubtotal = isCurrentTableEmpty
+    ? 0
+    : itemsSubtotal > 0
+    ? itemsSubtotal
+    : Number(currentBill?.subtotal) || 0;
 
-  const discountAmount = currentBill
-    ? currentBill.discountType === 'percentage'
-      ? (computedSubtotal * currentBill.discountValue) / 100
-      : currentBill.discountValue
-    : 0;
+  const discountAmount = isCurrentTableEmpty || !currentBill
+    ? 0
+    : currentBill.discountType === 'percentage'
+    ? (computedSubtotal * (Number(currentBill.discountValue) || 0)) / 100
+    : Number(currentBill.discountValue) || 0;
 
   const taxableAmount = Math.max(0, computedSubtotal - discountAmount);
-  const computedTax = currentBill?.taxPercent
-    ? Math.round((taxableAmount * currentBill.taxPercent) / 100)
-    : 0;
+  const computedTax = isCurrentTableEmpty
+    ? 0
+    : currentBill?.taxPercent
+    ? Math.round((taxableAmount * (Number(currentBill.taxPercent) || 5)) / 100)
+    : Math.round((taxableAmount * (Number(settings.gstPercent) || 5)) / 100);
 
-  const computedTotal = taxableAmount + computedTax;
+  const computedTotal = isCurrentTableEmpty ? 0 : taxableAmount + computedTax;
 
   // Set default cash received when modal opens
   useEffect(() => {
@@ -194,419 +231,421 @@ export const BillingView: React.FC = () => {
     }
   }, [showCashModal, computedTotal]);
 
-  // Generate Photo Bill PNG whenever lastPaidBillInfo changes
-  useEffect(() => {
-    if (lastPaidBillInfo) {
-      setIsGeneratingPhoto(true);
-      const params: BillImageParams = {
-        restaurantName: settings.restaurantName,
-        tagline: settings.tagline,
-        address: settings.address,
-        phone: settings.phone,
-        gstin: settings.gstin,
-        receiptFooter: settings.receiptFooter,
-        billNo: lastPaidBillInfo.billNo,
-        tableName: lastPaidBillInfo.tableName,
-        customerName: lastPaidBillInfo.customerName,
-        customerPhone: lastPaidBillInfo.customerPhone,
-        dateStr: formatDate(new Date(lastPaidBillInfo.paidAt)),
-        timeStr: formatTime(new Date(lastPaidBillInfo.paidAt)),
-        items: lastPaidBillInfo.items,
-        subtotal: lastPaidBillInfo.subtotal,
-        discountAmount: lastPaidBillInfo.discountAmount,
-        taxAmount: lastPaidBillInfo.taxAmount,
-        total: lastPaidBillInfo.total,
-        paymentMode: lastPaidBillInfo.paymentMode,
-      };
-
-      generateBillImage(params)
-        .then(({ dataUrl, blob }) => {
-          setGeneratedPhotoUrl(dataUrl);
-          setGeneratedPhotoBlob(blob);
-          setIsGeneratingPhoto(false);
-        })
-        .catch(() => {
-          setIsGeneratingPhoto(false);
-        });
-    }
-  }, [lastPaidBillInfo, settings]);
-
-  const handleCashPayment = () => {
-    if (!currentBill) return;
-    const change = Math.max(0, cashReceived - computedTotal);
-    const phoneToUse = (customPhone || detectedCustomerPhone || '').replace(/\D/g, '').slice(-10);
-    const nameToUse = customName || detectedCustomerName || 'Valued Guest';
-
-    const paidSnapshot = {
-      billNo: currentBill.id.slice(-6).toUpperCase(),
-      tableName: currentTable.name,
-      customerName: nameToUse,
-      customerPhone: phoneToUse,
-      items: billItems.map((i) => ({ name: i.name, price: i.price, quantity: i.quantity })),
-      subtotal: computedSubtotal,
-      discountAmount,
-      taxAmount: computedTax,
-      total: computedTotal,
-      paymentMode: 'Cash',
-      paidAt: new Date().toISOString(),
-    };
-
-    setLastPaidBillInfo(paidSnapshot);
-    setCustomPhone(phoneToUse);
-    setCustomName(nameToUse);
-
-    payBill(currentBill.id, 'Cash', {
-      cashReceived,
-      cashChange: change,
-    });
-    setShowCashModal(false);
-    // Open WhatsApp bill dispatch automatically AFTER payment is completed
-    setShowWhatsAppModal(true);
-  };
-
-  const handleUpiPayment = () => {
-    if (!currentBill) return;
-    const dummyTxnId = `UPI-${Date.now().toString().slice(-8)}`;
-    const phoneToUse = (customPhone || detectedCustomerPhone || '').replace(/\D/g, '').slice(-10);
-    const nameToUse = customName || detectedCustomerName || 'Valued Guest';
-
-    const paidSnapshot = {
-      billNo: currentBill.id.slice(-6).toUpperCase(),
-      tableName: currentTable.name,
-      customerName: nameToUse,
-      customerPhone: phoneToUse,
-      items: billItems.map((i) => ({ name: i.name, price: i.price, quantity: i.quantity })),
-      subtotal: computedSubtotal,
-      discountAmount,
-      taxAmount: computedTax,
-      total: computedTotal,
-      paymentMode: 'UPI',
-      paidAt: new Date().toISOString(),
-    };
-
-    setLastPaidBillInfo(paidSnapshot);
-    setCustomPhone(phoneToUse);
-    setCustomName(nameToUse);
-
-    payBill(currentBill.id, 'UPI', {
-      upiTxnId: dummyTxnId,
-    });
-    setShowUpiModal(false);
-    // Open WhatsApp bill dispatch automatically AFTER payment is completed
-    setShowWhatsAppModal(true);
-  };
-
-  const handleApplyDiscount = () => {
-    if (currentBill) {
-      applyDiscount(currentBill.id, discountType, Number(discountVal));
+  // DIRECT Print Bill Trigger: directly invokes window.print() without opening a preview modal
+  const handlePrintBill = useCallback(() => {
+    if (isCurrentTableEmpty && !currentBill) {
       addToast({
-        title: 'Discount Applied',
-        message: `${discountType === 'percentage' ? `${discountVal}%` : `₹ ${discountVal}`} applied to ${currentTable.name}`,
+        title: 'No Active Bill',
+        message: 'This table is empty. Select an occupied table to print a bill.',
+        type: 'warning',
+      });
+      return;
+    }
+    // Directly trigger window.print()
+    window.print();
+  }, [isCurrentTableEmpty, currentBill, addToast]);
+
+  // Handle Ctrl+P / Cmd+P keyboard shortcut for instant printing
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'p') {
+        if (!isCurrentTableEmpty && (computedTotal > 0 || currentBill)) {
+          e.preventDefault();
+          handlePrintBill();
+        }
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isCurrentTableEmpty, computedTotal, currentBill, handlePrintBill]);
+
+  // Save edited customer details
+  const handleSaveCustomer = () => {
+    if (currentTable) {
+      updateTableCustomer(currentTable.id, customName, customPhone, activeParty?.id);
+      setEditingCustomer(false);
+      addToast({
+        title: 'Customer Details Updated',
+        message: `${customName || 'Guest'} (${customPhone ? '+91 ' + customPhone : 'No Phone'}) saved to bill.`,
         type: 'success',
       });
-      setShowDiscountModal(false);
     }
   };
 
-  const handleSaveCustomer = () => {
-    updateTableCustomer(currentTable.id, customName.trim(), customPhone.trim());
-    setEditingCustomer(false);
-    addToast({
-      title: 'Customer Details Updated',
-      message: `WhatsApp number set to +91 ${customPhone}`,
-      type: 'success',
-    });
-  };
+  // Payment Settlement Handler
+  const handlePay = (mode: PaymentMode, details?: { cashReceived?: number; cashChange?: number; upiTxnId?: string }) => {
+    let billToSettle = currentBill;
 
-  // Formatted bill text for WhatsApp
-  const generateWhatsAppBillMessage = () => {
-    const info = lastPaidBillInfo;
-    const activeItems = info
-      ? info.items
-      : billItems.map((it) => ({ name: it.name, price: it.price, quantity: it.quantity }));
+    if (!billToSettle && currentTable && computedTotal > 0) {
+      // Auto-create bill on the fly if needed
+      billToSettle = {
+        id: `bill-${Date.now()}`,
+        tableId: currentTable.id,
+        tableName: activeParty ? `${currentTable.name} (${activeParty.partyName})` : currentTable.name,
+        partyId: activeParty?.id,
+        partyName: activeParty?.partyName,
+        customerName: customName || detectedCustomerName,
+        customerPhone: customPhone || detectedCustomerPhone,
+        orderIds: tableOrders.map((o) => o.id),
+        subtotal: computedSubtotal,
+        discountType: 'flat',
+        discountValue: 0,
+        discountAmount: 0,
+        taxPercent: settings.gstPercent,
+        taxAmount: computedTax,
+        total: computedTotal,
+        status: 'Open',
+      };
+    }
 
-    const itemsList = activeItems
-      .map((it) => `• ${it.quantity}x ${it.name} - ₹ ${it.price * it.quantity}`)
-      .join('\n');
-
-    const billNo = info ? info.billNo : currentBill ? currentBill.id.slice(-6).toUpperCase() : '1026';
-    const dateStr = formatDate(currentTime);
-    const timeStr = formatTime(currentTime);
-    const targetTableName = info ? info.tableName : currentTable.name;
-    const targetCustName = info ? info.customerName : customName || detectedCustomerName;
-    const targetSubtotal = info ? info.subtotal : computedSubtotal;
-    const targetDiscount = info ? info.discountAmount : discountAmount;
-    const targetTax = info ? info.taxAmount : computedTax;
-    const targetTotal = info ? info.total : computedTotal;
-    const targetMode = info ? info.paymentMode : currentBill?.paymentMode || 'Direct';
-
-    return `🌿 *${settings.restaurantName.toUpperCase()}*
-_${settings.tagline}_
-📍 ${settings.address}
-📞 Ph: ${settings.phone} | GSTIN: ${settings.gstin}
-
-🧾 *TAX INVOICE / DIGITAL BILL*
-*Bill No:* #${billNo}
-*Table:* ${targetTableName}
-${targetCustName ? `*Customer:* ${targetCustName}\n` : ''}*Date & Time:* ${dateStr}, ${timeStr}
-────────────────────────
-*ITEMS ORDERED:*
-${itemsList || '• 1x Dine-in Order'}
-────────────────────────
-*Sub Total:* ${formatINR(targetSubtotal)}
-${targetDiscount > 0 ? `*Discount:* -${formatINR(targetDiscount)}\n` : ''}${targetTax > 0 ? `*GST (5%):* ${formatINR(targetTax)}\n` : ''}*GRAND TOTAL:* ${formatINR(targetTotal)}
-*Payment Status:* PAID (${targetMode})
-────────────────────────
-🙏 *Thank you for dining with us!*
-_${settings.receiptFooter}_`;
-  };
-
-  const handleSendViaWhatsApp = async () => {
-    const phoneToSend = (customPhone || lastPaidBillInfo?.customerPhone || detectedCustomerPhone || '').replace(/\D/g, '');
-    if (!phoneToSend || phoneToSend.length < 10) {
+    if (!billToSettle) {
       addToast({
-        title: 'Valid Phone Number Needed',
-        message: 'Please verify the 10-digit WhatsApp phone number before sending.',
+        title: 'No Bill to Settle',
+        message: 'There is no open bill to pay for this table.',
         type: 'warning',
       });
       return;
     }
 
-    const fullNumber = phoneToSend.length === 10 ? `91${phoneToSend}` : phoneToSend;
-    const message = generateWhatsAppBillMessage();
-    const encodedMessage = encodeURIComponent(message);
-    const waUrl = `https://wa.me/${fullNumber}?text=${encodedMessage}`;
-
-    if (currentBill) {
-      markBillWhatsAppSent(currentBill.id);
+    const paymentResult = payBill(billToSettle.id, mode, details);
+    if (paymentResult) {
+      setShowCashModal(false);
+      setShowUpiModal(false);
+      setShowCardModal(false);
+      addToast({
+        title: 'Bill Settled Successfully',
+        message: `${formatINR(computedTotal)} paid via ${mode}. Bill marked as Paid.`,
+        type: 'success',
+      });
     }
+  };
 
-    // Direct Web Share with photo file if supported on device (iOS, Android, Chrome OS, modern browsers)
-    if (generatedPhotoBlob && navigator.canShare) {
-      try {
-        const billFile = new File(
-          [generatedPhotoBlob],
-          `GreenLeaf_Bill_${lastPaidBillInfo?.billNo || 'Receipt'}.png`,
-          { type: 'image/png' }
-        );
-
-        if (navigator.canShare({ files: [billFile] })) {
-          await navigator.share({
-            files: [billFile],
-            title: `Tax Invoice #${lastPaidBillInfo?.billNo || 'Bill'} - ${settings.restaurantName}`,
-            text: message,
-          });
-          addToast({
-            title: 'Bill Photo Sent',
-            message: `Bill image & details shared directly!`,
-            type: 'success',
-          });
-          return;
-        }
-      } catch (err: any) {
-        if (err.name === 'AbortError') {
-          return; // User cancelled share sheet
-        }
-        console.warn('Share API fallback:', err);
+  // Direct Counter Bill Operations
+  const handleAddDirectItem = (item: MenuItem) => {
+    setDirectItems((prev) => {
+      const idx = prev.findIndex((i) => i.menuItemId === item.id);
+      if (idx >= 0) {
+        const next = [...prev];
+        next[idx] = { ...next[idx], quantity: next[idx].quantity + 1 };
+        return next;
       }
-    }
-
-    // Desktop/Fallback: Copy Image to Clipboard so user can simply paste (Ctrl+V) into WhatsApp
-    if (generatedPhotoBlob && navigator.clipboard && window.ClipboardItem) {
-      try {
-        await navigator.clipboard.write([
-          new ClipboardItem({ 'image/png': generatedPhotoBlob }),
-        ]);
-        setCopiedPhoto(true);
-        setTimeout(() => setCopiedPhoto(false), 4000);
-      } catch {
-        // Fallback silently if clipboard image copy restricted
-      }
-    }
-
-    window.open(waUrl, '_blank');
-    addToast({
-      title: 'WhatsApp Chat Opened',
-      message: `Bill loaded. Photo is copied to clipboard—press Paste (Ctrl+V) to send both!`,
-      type: 'success',
+      return [
+        ...prev,
+        {
+          menuItemId: item.id,
+          name: item.name,
+          price: item.price,
+          quantity: 1,
+          image: item.image,
+          variant: item.variant || 'Regular',
+        },
+      ];
     });
   };
 
-  const handleCopyPhotoToClipboard = async () => {
-    if (!generatedPhotoBlob) return;
-    try {
-      if (navigator.clipboard && window.ClipboardItem) {
-        await navigator.clipboard.write([
-          new ClipboardItem({ 'image/png': generatedPhotoBlob }),
-        ]);
-        setCopiedPhoto(true);
-        setTimeout(() => setCopiedPhoto(false), 3000);
-        addToast({
-          title: 'Bill Image Copied',
-          message: 'Photo invoice copied to clipboard. Press Ctrl+V inside WhatsApp to paste!',
-          type: 'success',
-        });
-      } else {
-        handleDownloadPhotoBill();
-      }
-    } catch {
-      handleDownloadPhotoBill();
+  const handleUpdateDirectQty = (menuItemId: string, delta: number) => {
+    setDirectItems((prev) =>
+      prev
+        .map((i) => {
+          if (i.menuItemId === menuItemId) {
+            const nQty = i.quantity + delta;
+            return nQty > 0 ? { ...i, quantity: nQty } : null;
+          }
+          return i;
+        })
+        .filter(Boolean) as {
+        menuItemId: string;
+        name: string;
+        price: number;
+        quantity: number;
+        image?: string;
+        variant?: string;
+      }[]
+    );
+  };
+
+  const handleCreateAndSettleDirect = (mode: PaymentMode) => {
+    if (directItems.length === 0) {
+      addToast({
+        title: 'No Items Selected',
+        message: 'Add at least one menu dish for the direct counter bill.',
+        type: 'warning',
+      });
+      return;
+    }
+
+    const created = createDirectBill(
+      directCustName || 'Walk-in Guest',
+      directCustPhone,
+      directItems,
+      directNotes
+    );
+
+    if (created) {
+      payBill(created.id, mode);
+      setShowDirectBillModal(false);
+      setDirectItems([]);
+      setDirectCustName('');
+      setDirectCustPhone('');
+      setDirectNotes('');
+      addToast({
+        title: 'Direct Bill Settled',
+        message: `Direct Bill #${created.id.slice(-6).toUpperCase()} settled via ${mode}.`,
+        type: 'success',
+      });
     }
   };
 
-  const handleDownloadPhotoBill = () => {
-    if (!generatedPhotoUrl) return;
-    const link = document.createElement('a');
-    link.href = generatedPhotoUrl;
-    link.download = `GreenLeaf_Bill_${lastPaidBillInfo?.billNo || 'Receipt'}.png`;
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    addToast({
-      title: 'Photo Bill Downloaded',
-      message: 'High-resolution invoice image saved to your device.',
-      type: 'success',
-    });
-  };
+  // Filtered tables list
+  const filteredTables = tables.filter((t) => {
+    if (tableFilter === 'active') return t.status === 'Active';
+    if (tableFilter === 'empty') return t.status === 'Empty';
+    if (tableFilter === 'pending') return t.status === 'Pending';
+    return true;
+  });
 
-  const handleCopyBill = () => {
-    const msg = generateWhatsAppBillMessage();
-    navigator.clipboard.writeText(msg);
-    setCopiedText(true);
-    setTimeout(() => setCopiedText(false), 2500);
-    addToast({
-      title: 'Copied to Clipboard',
-      message: 'WhatsApp invoice message copied.',
-      type: 'info',
-    });
-  };
+  const categories = ['All', 'Starters', 'Main Course', 'Beverages', 'Desserts', 'Breads'];
+  const filteredDirectMenu = menu.filter((item) => {
+    const matchesCat = directCategory === 'All' || item.category === directCategory;
+    const matchesSearch =
+      item.name.toLowerCase().includes(directSearch.toLowerCase()) ||
+      item.category.toLowerCase().includes(directSearch.toLowerCase());
+    return matchesCat && matchesSearch;
+  });
+
+  const directSubtotal = directItems.reduce((acc, i) => acc + i.price * i.quantity, 0);
+  const directGst = Math.round((directSubtotal * (Number(settings.gstPercent) || 5)) / 100);
+  const directTotal = directSubtotal + directGst;
+
+  const receiptBillNumber = currentBill?.id ? currentBill.id.slice(-6).toUpperCase() : (currentTable ? `${currentTable.number}01` : '1001');
 
   return (
     <div className="min-h-screen bg-[#F3FAF6] flex flex-col font-sans selection:bg-emerald-100">
       {/* Top Header */}
-      <header className="bg-[#111827] text-white px-6 py-3.5 flex items-center justify-between border-b border-slate-800 shadow-md sticky top-0 z-30">
+      <header className="bg-[#0B3B24] text-white px-4 sm:px-6 py-3.5 flex items-center justify-between border-b border-emerald-900/60 shadow-md sticky top-0 z-30">
         <div className="flex items-center gap-3">
-          <div className="w-9 h-9 rounded-xl bg-emerald-600/20 border border-emerald-500/30 flex items-center justify-center text-emerald-400">
-            <Sprout className="w-5 h-5 text-emerald-400" />
+          <div className="w-10 h-10 rounded-xl bg-emerald-500/20 border border-emerald-500/40 flex items-center justify-center text-emerald-400 overflow-hidden shrink-0">
+            {settings.logoUrl ? (
+              <img src={settings.logoUrl} alt="Logo" className="w-full h-full object-cover" />
+            ) : (
+              <Sprout className="w-6 h-6" />
+            )}
           </div>
           <div>
-            <h1 className="text-base font-bold text-white tracking-tight leading-tight">
-              {settings.restaurantName}
-            </h1>
-            <p className="text-[11px] text-slate-400">{settings.tagline}</p>
+            <div className="flex items-center gap-2">
+              <h1 className="text-base sm:text-lg font-black tracking-wide text-white">
+                {settings.restaurantName}
+              </h1>
+              <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
+                Billing Counter
+              </span>
+            </div>
+            <p className="text-xs text-emerald-200/70">
+              Cashier: <strong className="text-white">{currentUser?.name || 'Admin Desk'}</strong> • {formatDate(currentTime)} • {formatTime(currentTime)}
+            </p>
           </div>
         </div>
 
-        <div className="hidden sm:flex flex-col items-center text-center">
-          <span className="text-xs text-slate-400 font-medium">{formatDate(currentTime)}</span>
-          <span className="text-base font-bold tracking-wider text-emerald-400">
-            {formatTime(currentTime)}
-          </span>
-        </div>
-
-        <div className="relative">
+        {/* Header Right Actions */}
+        <div className="flex items-center gap-2 sm:gap-3">
+          {/* Direct Walk-in / Counter Order Button */}
           <button
-            onClick={() => setUserDropdownOpen(!userDropdownOpen)}
-            className="flex items-center gap-2.5 bg-slate-800/80 hover:bg-slate-800 px-3 py-1.5 rounded-xl border border-slate-700/60 transition-colors cursor-pointer"
+            onClick={() => setShowDirectBillModal(true)}
+            className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs flex items-center gap-1.5 shadow-sm transition-all active:scale-95 cursor-pointer"
           >
-            <div className="w-7 h-7 rounded-full bg-emerald-600 text-white flex items-center justify-center text-xs font-bold">
-              {currentUser?.name ? currentUser.name.charAt(0) : 'R'}
-            </div>
-            <div className="text-left hidden md:block">
-              <p className="text-xs font-bold text-white leading-tight">
-                {currentUser?.name || 'Cashier Desk'}
-              </p>
-              <p className="text-[10px] text-slate-400 capitalize">
-                {currentUser?.role || 'Cashier'}
-              </p>
-            </div>
-            <ChevronDown className="w-3.5 h-3.5 text-slate-400" />
+            <Plus className="w-4 h-4" />
+            <span className="hidden sm:inline">+ Direct Walk-in Bill</span>
+            <span className="sm:hidden">+ Counter Bill</span>
           </button>
 
-          {userDropdownOpen && (
-            <div className="absolute right-0 mt-2 w-48 bg-white text-slate-800 rounded-xl shadow-xl border border-slate-200 py-1.5 z-50 animate-in fade-in">
-              <div className="px-3.5 py-2 border-b border-slate-100">
-                <p className="text-xs font-bold text-slate-900">{currentUser?.name}</p>
-                <p className="text-[10px] text-slate-500 capitalize">{currentUser?.role}</p>
+          {/* User Profile / Logout */}
+          <div className="relative">
+            <button
+              onClick={() => setUserDropdownOpen(!userDropdownOpen)}
+              className="flex items-center gap-2 bg-emerald-900/60 hover:bg-emerald-900 px-3 py-1.5 rounded-xl border border-emerald-700/60 transition-colors cursor-pointer"
+            >
+              <div className="w-7 h-7 rounded-full bg-emerald-600 text-white flex items-center justify-center text-xs font-bold">
+                {currentUser?.name ? currentUser.name.charAt(0) : 'C'}
               </div>
-              <button
-                onClick={() => {
-                  setUserDropdownOpen(false);
-                  logout();
-                }}
-                className="w-full text-left px-3.5 py-2 text-xs text-rose-600 hover:bg-rose-50 flex items-center gap-2 cursor-pointer font-medium"
-              >
-                <LogOut className="w-3.5 h-3.5" />
-                Sign Out
-              </button>
-            </div>
-          )}
+              <ChevronDown className="w-3.5 h-3.5 text-emerald-300" />
+            </button>
+
+            {userDropdownOpen && (
+              <div className="absolute right-0 mt-2 w-48 bg-white text-slate-800 rounded-xl shadow-xl border border-slate-200 py-1.5 z-50 animate-in fade-in">
+                <div className="px-3.5 py-2 border-b border-slate-100">
+                  <p className="text-xs font-bold text-slate-900">{currentUser?.name}</p>
+                  <p className="text-[10px] text-slate-500 capitalize">{currentUser?.role}</p>
+                </div>
+                <button
+                  onClick={() => {
+                    setUserDropdownOpen(false);
+                    logout();
+                  }}
+                  className="w-full text-left px-3.5 py-2 text-xs text-rose-600 hover:bg-rose-50 flex items-center gap-2 cursor-pointer font-medium"
+                >
+                  <LogOut className="w-3.5 h-3.5" />
+                  Sign Out
+                </button>
+              </div>
+            )}
+          </div>
         </div>
       </header>
 
-      {/* Main Billing Workspace */}
+      {/* Main Split POS Billing Workspace */}
       <div className="flex-1 flex flex-col md:flex-row overflow-hidden">
-        {/* Left Tables Sidebar */}
-        <div className="w-full md:w-80 bg-white border-r border-slate-200/90 flex flex-col shrink-0">
-          <div className="p-4 border-b border-slate-100 flex items-center justify-between">
-            <h2 className="text-sm font-bold text-slate-900">Tables & Sessions</h2>
-            <span className="text-[11px] font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-md border border-emerald-200">
-              {tables.filter((t) => t.status === 'Active' || t.status === 'Pending').length} Active
-            </span>
+        {/* Left Sidebar Table List (Shows tables exactly like in Waiter dashboard) */}
+        <div className="w-full md:w-80 lg:w-88 bg-white border-r border-slate-200/90 flex flex-col shrink-0">
+          {/* Tables Filter Header */}
+          <div className="p-3.5 border-b border-slate-100 flex items-center justify-between">
+            <div>
+              <h2 className="text-xs font-bold text-slate-900 flex items-center gap-1.5">
+                <Users className="w-4 h-4 text-emerald-600" />
+                Tables ({tables.length})
+              </h2>
+            </div>
+
+            <div className="flex items-center gap-1 bg-slate-100 p-1 rounded-xl text-[10px] font-bold">
+              <button
+                onClick={() => setTableFilter('all')}
+                className={`px-2 py-0.5 rounded-lg cursor-pointer ${
+                  tableFilter === 'all' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-500'
+                }`}
+              >
+                All
+              </button>
+              <button
+                onClick={() => setTableFilter('active')}
+                className={`px-2 py-0.5 rounded-lg cursor-pointer flex items-center gap-1 ${
+                  tableFilter === 'active' ? 'bg-emerald-600 text-white shadow-xs' : 'text-slate-500'
+                }`}
+              >
+                <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
+                Active
+              </button>
+              <button
+                onClick={() => setTableFilter('empty')}
+                className={`px-2 py-0.5 rounded-lg cursor-pointer ${
+                  tableFilter === 'empty' ? 'bg-slate-700 text-white shadow-xs' : 'text-slate-500'
+                }`}
+              >
+                Empty
+              </button>
+            </div>
           </div>
 
-          <div className="p-3 space-y-2 overflow-y-auto max-h-[calc(100vh-140px)]">
-            {tables.map((table) => {
+          {/* Sidebar Tables List matching Waiter Table Cards */}
+          <div className="flex-1 p-2.5 space-y-2 overflow-y-auto max-h-[calc(100vh-140px)]">
+            {filteredTables.map((table) => {
               const isActive = table.status === 'Active';
               const isPending = table.status === 'Pending';
               const isEmpty = table.status === 'Empty';
               const isSelected = table.id === activeTabTableId;
-              const openBill = bills.find((b) => b.tableId === table.id && b.status === 'Open');
+
+              // Strictly compute live bill total for this table (ALWAYS ₹0 if table is Empty)
+              let tableLiveTotal = 0;
+              let tablePartiesCount = 0;
+
+              if (!isEmpty) {
+                const openBills = bills.filter((b) => b.tableId === table.id && b.status === 'Open');
+                const openOrderIds = new Set(openBills.flatMap((b) => b.orderIds || []));
+                const tOrders = orders.filter(
+                  (o) =>
+                    (openOrderIds.has(o.id) || openBills.some((b) => b.id === o.billId)) &&
+                    (!o.billId || bills.find((b) => b.id === o.billId)?.status === 'Open')
+                );
+                const sub = tOrders.reduce(
+                  (sum, o) =>
+                    sum + (o.items || []).reduce((s, it) => s + (Number(it.price) || 0) * (Number(it.quantity) || 1), 0),
+                  0
+                );
+                const openRecorded = openBills.reduce((sum, b) => sum + (Number(b.total) || 0), 0);
+                tableLiveTotal = sub > 0 ? sub + Math.round((sub * 5) / 100) : openRecorded;
+                tablePartiesCount = table.parties ? table.parties.length : 0;
+              }
+
+              const shapeBadge =
+                table.shape === 'long'
+                  ? 'Long'
+                  : table.shape === 'round'
+                  ? 'Round'
+                  : table.shape === 'rectangle'
+                  ? 'Rect'
+                  : table.shape === 'booth'
+                  ? 'Booth'
+                  : 'Square';
+
+              const tableMax = table.maxCapacity || table.capacity || 4;
+              const tableSeated = (table.parties && table.parties.length > 0)
+                ? table.parties.reduce((sum, p) => sum + (Number(p.guests) || 0), 0)
+                : (table.currentGuests || 0);
+              const tableRem = Math.max(0, tableMax - tableSeated);
 
               return (
                 <div
                   key={table.id}
                   onClick={() => setActiveTabTableId(table.id)}
-                  className={`p-3.5 rounded-2xl border transition-all cursor-pointer flex items-center justify-between ${
+                  className={`p-3 rounded-2xl border transition-all cursor-pointer flex flex-col justify-between ${
                     isSelected
-                      ? 'bg-emerald-50/80 border-emerald-400 ring-2 ring-emerald-300/60 shadow-xs'
+                      ? 'bg-emerald-50/90 border-emerald-500 ring-2 ring-emerald-400/50 shadow-sm'
                       : isPending
-                      ? 'bg-amber-50/50 border-amber-300 hover:bg-amber-50'
+                      ? 'bg-amber-50/90 border-amber-400 shadow-2xs'
                       : isActive
-                      ? 'bg-white border-slate-200 hover:border-emerald-300'
-                      : 'bg-slate-50/60 border-slate-200/80 opacity-70 hover:opacity-100'
+                      ? 'bg-white border-slate-200/90 hover:border-emerald-300 shadow-xs'
+                      : 'bg-white border-slate-200/70 hover:border-slate-300 opacity-75'
                   }`}
                 >
-                  <div className="flex items-center gap-3">
-                    <div
-                      className={`w-9 h-9 rounded-xl flex items-center justify-center font-bold text-xs ${
-                        isSelected
-                          ? 'bg-emerald-600 text-white shadow-xs'
-                          : isPending
-                          ? 'bg-amber-500 text-white'
-                          : isActive
-                          ? 'bg-slate-900 text-white'
-                          : 'bg-slate-200 text-slate-600'
-                      }`}
+                  <div className="flex items-center justify-between gap-1 mb-1">
+                    <div className="flex items-center gap-1.5 font-bold text-slate-900 text-xs">
+                      <Users className="w-3.5 h-3.5 text-slate-400" />
+                      <span>{table.name}</span>
+                    </div>
+                    <Badge
+                      variant={isActive ? 'active' : isPending ? 'pending' : 'empty'}
+                      size="sm"
+                      dot
                     >
-                      #{table.number}
-                    </div>
-                    <div>
-                      <h4 className="font-bold text-slate-900 text-xs">{table.name}</h4>
-                      <p className="text-[11px] text-slate-400 mt-0.5">
-                        {table.customerName ? `${table.customerName}` : table.section || 'Dining'}
-                      </p>
-                    </div>
+                      {isPending ? 'Bill Ready' : table.status}
+                    </Badge>
                   </div>
 
-                  <div className="text-right">
-                    {openBill ? (
-                      <p className="font-bold text-xs text-slate-900">{formatINR(openBill.total)}</p>
-                    ) : (
-                      <Badge variant={isActive ? 'active' : isPending ? 'pending' : 'empty'} size="sm">
-                        {isPending ? 'Bill Ready' : table.status}
-                      </Badge>
-                    )}
+                  <div className="flex items-center justify-between text-[10px] text-slate-500 font-medium mb-1">
+                    <span>{shapeBadge} • Max {tableMax}p</span>
+                    <span>
+                      {isActive
+                        ? `${tableSeated} Seated`
+                        : isPending
+                        ? 'Dining Finished'
+                        : 'Empty Table'}
+                    </span>
+                  </div>
+
+                  {/* Shared table spare seats badge */}
+                  {isActive && tableRem > 0 && (
+                    <div className="mb-1 flex items-center gap-1">
+                      <span className="text-[9px] font-bold text-blue-700 bg-blue-50 px-1.5 py-0.2 rounded-md">
+                        +{tableRem} free
+                      </span>
+                    </div>
+                  )}
+
+                  {tablePartiesCount > 1 && (
+                    <div className="mb-1">
+                      <span className="text-[9px] font-bold text-indigo-700 bg-indigo-50 border border-indigo-200/60 px-1.5 py-0.2 rounded-md">
+                        {tablePartiesCount} Separate Groups
+                      </span>
+                    </div>
+                  )}
+
+                  <div className="pt-2 border-t border-slate-100 flex items-center justify-between">
+                    <span className="text-[10px] text-slate-400 font-medium">Live Bill</span>
+                    <span
+                      className={`text-xs font-black ${
+                        tableLiveTotal > 0 ? 'text-emerald-700' : 'text-slate-400'
+                      }`}
+                    >
+                      {tableLiveTotal > 0 ? formatINR(tableLiveTotal) : '₹ 0'}
+                    </span>
                   </div>
                 </div>
               );
@@ -614,688 +653,896 @@ _${settings.receiptFooter}_`;
           </div>
         </div>
 
-        {/* Right Active Table Detail */}
-        <div className="flex-1 bg-white p-6 overflow-y-auto flex flex-col justify-between">
-          <div>
-            {/* Table Header Details */}
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-4 border-b border-slate-100 gap-3">
+        {/* Right Main Billing Desk */}
+        <div className="flex-1 bg-[#F3FAF6] p-4 sm:p-6 overflow-y-auto flex flex-col justify-between">
+          {isCurrentTableEmpty ? (
+            /* Empty Table State - Clean POS UI */
+            <div className="my-auto max-w-md mx-auto text-center p-8 bg-white rounded-3xl border border-slate-200/90 shadow-sm space-y-4 animate-in fade-in">
+              <div className="w-16 h-16 rounded-2xl bg-slate-100 text-slate-400 flex items-center justify-center mx-auto">
+                <UtensilsCrossed className="w-8 h-8" />
+              </div>
               <div>
-                <div className="flex items-center gap-2">
-                  <h2 className="text-xl font-extrabold text-slate-900">{currentTable.name}</h2>
-                  <Badge variant={currentTable.status === 'Active' ? 'active' : currentTable.status === 'Pending' ? 'pending' : 'empty'}>
-                    {currentTable.status === 'Pending' ? 'Bill Ready' : currentTable.status}
-                  </Badge>
-                  <span className="text-xs text-slate-500 flex items-center gap-1.5 ml-1">
-                    <Users className="w-4 h-4 text-slate-400" />
-                    {currentTable.currentGuests || currentTable.capacity} People
-                  </span>
-                </div>
-
-                {/* Collected Customer WhatsApp Banner */}
-                <div className="flex items-center gap-2 text-xs pt-1.5">
-                  <div className="flex items-center gap-1.5 bg-emerald-50 text-emerald-800 px-2.5 py-1 rounded-lg border border-emerald-200">
-                    <MessageCircle className="w-3.5 h-3.5 text-emerald-600" />
-                    <span className="font-semibold">
-                      {detectedCustomerPhone
-                        ? `${detectedCustomerName || 'Customer'} (+91 ${detectedCustomerPhone})`
-                        : 'No WhatsApp number collected yet'}
-                    </span>
-                  </div>
-
-                  <button
-                    onClick={() => setEditingCustomer(true)}
-                    className="text-[11px] text-emerald-700 hover:text-emerald-800 font-bold underline cursor-pointer"
-                  >
-                    {detectedCustomerPhone ? 'Edit' : '+ Add WhatsApp Phone'}
-                  </button>
-                </div>
-              </div>
-
-              <div className="flex items-center gap-2">
-                {currentTable.status !== 'Empty' && (
-                  <button
-                    onClick={() => {
-                      if (confirm(`Are you sure you want to clear and free ${currentTable.name}?`)) {
-                        freeTable(currentTable.id);
-                        addToast({
-                          title: 'Table Cleared',
-                          message: `${currentTable.name} has been reset to Empty.`,
-                          type: 'info',
-                        });
-                      }
-                    }}
-                    className="text-xs text-slate-400 hover:text-rose-600 px-2 py-1 rounded-lg transition-colors cursor-pointer"
-                  >
-                    Free Table
-                  </button>
-                )}
-
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => setShowDiscountModal(true)}
-                  leftIcon={<Percent className="w-3.5 h-3.5 text-emerald-600" />}
-                >
-                  Discount / Split
-                </Button>
-              </div>
-            </div>
-
-            {/* Inline Customer Phone Editor */}
-            {editingCustomer && (
-              <div className="my-3 p-3.5 bg-emerald-50/70 border border-emerald-200 rounded-2xl flex flex-col sm:flex-row items-center gap-3 animate-in fade-in">
-                <div className="flex-1 w-full grid grid-cols-1 sm:grid-cols-2 gap-2">
-                  <input
-                    type="text"
-                    value={customName}
-                    onChange={(e) => setCustomName(e.target.value)}
-                    placeholder="Customer Name"
-                    className="w-full p-2 bg-white border border-slate-200 rounded-xl text-xs text-slate-800 focus:outline-none focus:ring-2 focus:ring-emerald-500"
-                  />
-                  <div className="relative">
-                    <span className="absolute left-2.5 top-2 text-xs font-bold text-slate-400 pointer-events-none">
-                      +91
-                    </span>
-                    <input
-                      type="tel"
-                      maxLength={10}
-                      value={customPhone}
-                      onChange={(e) => setCustomPhone(e.target.value.replace(/\D/g, ''))}
-                      placeholder="10-digit Phone"
-                      className="w-full pl-9 pr-2 py-2 bg-white border border-slate-200 rounded-xl text-xs font-bold text-slate-800 focus:outline-none focus:ring-2 focus:ring-emerald-500"
-                    />
-                  </div>
-                </div>
-                <div className="flex items-center gap-2 shrink-0">
-                  <Button size="sm" variant="primary" onClick={handleSaveCustomer}>
-                    Save Phone
-                  </Button>
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    onClick={() => setEditingCustomer(false)}
-                  >
-                    Cancel
-                  </Button>
-                </div>
-              </div>
-            )}
-
-            {/* Empty state if table has no orders */}
-            {billItems.length === 0 ? (
-              <div className="py-16 text-center space-y-3">
-                <div className="w-14 h-14 rounded-2xl bg-slate-100 flex items-center justify-center text-slate-400 mx-auto">
-                  <Users className="w-7 h-7" />
-                </div>
-                <h3 className="text-base font-bold text-slate-700">No active bill for {currentTable.name}</h3>
-                <p className="text-xs text-slate-400 max-w-sm mx-auto">
-                  This table is currently empty or no orders have been submitted by the waiter yet.
+                <h3 className="text-base font-bold text-slate-900">
+                  {currentTable.name} is Currently Empty
+                </h3>
+                <p className="text-xs text-slate-500 mt-1 max-w-xs mx-auto">
+                  All previous bills for this table have been settled. No pending orders or active bills.
                 </p>
               </div>
-            ) : (
-              <>
-                {/* Item List Table - strictly non-editable */}
-                <div className="mt-4 overflow-x-auto">
-                  <div className="flex items-center justify-between pb-2 mb-2 border-b border-slate-100">
-                    <span className="text-xs font-bold text-slate-800">
-                      Ordered Items ({billItems.reduce((s, i) => s + i.quantity, 0)})
-                    </span>
-                    <span className="text-[11px] font-bold text-slate-500 bg-slate-100 px-2.5 py-1 rounded-full flex items-center gap-1.5 border border-slate-200">
-                      <Lock className="w-3 h-3 text-slate-400" />
-                      Locked (Non-editable)
-                    </span>
+              <div className="pt-2 flex justify-center">
+                <button
+                  onClick={() => setShowDirectBillModal(true)}
+                  className="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs flex items-center justify-center gap-1.5 shadow-sm transition-all cursor-pointer"
+                >
+                  <Plus className="w-4 h-4" />
+                  + New Direct Walk-in Bill
+                </button>
+              </div>
+            </div>
+          ) : (
+            /* Active Table Billing Desk */
+            <div className="space-y-4 max-w-4xl mx-auto w-full">
+              {/* Multi-Party Tabs (if shared table with multiple customer groups) */}
+              {tableParties.length > 1 && (
+                <div className="bg-white p-2.5 rounded-2xl border border-slate-200/90 shadow-xs flex items-center justify-between gap-2 overflow-x-auto">
+                  <div className="flex items-center gap-2">
+                    <span className="text-xs font-bold text-slate-700 pl-2">Separate Bills:</span>
+                    {tableParties.map((party) => {
+                      const isPartySelected = party.id === activePartyId;
+                      // Find this party's specific open bill
+                      const pBill = bills.find(
+                        (b) =>
+                          (b.id === party.billId || (b.partyId === party.id && b.tableId === currentTable.id)) &&
+                          b.status === 'Open'
+                      );
+                      const pOrders = orders.filter(
+                        (o) =>
+                          o.tableId === currentTable.id &&
+                          o.partyId === party.id &&
+                          (!o.billId || bills.find((b) => b.id === o.billId)?.status === 'Open')
+                      );
+                      const pSub = pOrders.reduce(
+                        (sum, ord) =>
+                          sum +
+                          (ord.items || []).reduce((s, it) => s + (Number(it.price) || 0) * (Number(it.quantity) || 1), 0),
+                        0
+                      );
+                      const pTotal = pSub > 0 ? pSub + Math.round((pSub * 5) / 100) : Number(pBill?.total) || 0;
+
+                      return (
+                        <button
+                          key={party.id}
+                          onClick={() => setActivePartyId(party.id)}
+                          className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-2 ${
+                            isPartySelected
+                              ? 'bg-emerald-600 text-white shadow-xs'
+                              : 'bg-slate-100 hover:bg-slate-200 text-slate-700'
+                          }`}
+                        >
+                          <span>{party.partyName} ({party.customerName || `${party.guests} Guests`})</span>
+                          <span
+                            className={`text-[10px] px-1.5 py-0.2 rounded-md ${
+                              isPartySelected ? 'bg-emerald-700 text-white' : 'bg-slate-200 text-slate-700 font-bold'
+                            }`}
+                          >
+                            {formatINR(pTotal)}
+                          </span>
+                        </button>
+                      );
+                    })}
                   </div>
+                </div>
+              )}
 
-                  <table className="w-full text-left text-sm">
-                    <thead>
-                      <tr className="text-xs font-semibold text-slate-400 border-b border-slate-100 pb-2">
-                        <th className="pb-3 font-medium">Item</th>
-                        <th className="pb-3 text-center font-medium">Qty</th>
-                        <th className="pb-3 text-right font-medium">Price</th>
-                        <th className="pb-3 text-right font-medium">Total</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-100">
-                      {billItems.map((item) => (
-                        <tr key={item.key} className="hover:bg-slate-50/50 transition-colors">
-                          <td className="py-3.5">
-                            <div className="flex items-center gap-3">
-                              <img
-                                src={
-                                  item.image ||
-                                  'https://images.unsplash.com/photo-1563379091339-03b21ab4a4f8?auto=format&fit=crop&w=150&q=80'
-                                }
-                                alt={item.name}
-                                className="w-12 h-12 rounded-xl object-cover border border-slate-100 shrink-0"
-                              />
-                              <div>
-                                <h4 className="font-bold text-slate-900 text-sm">{item.name}</h4>
-                                <p className="text-xs text-slate-400">{item.variant}</p>
-                              </div>
-                            </div>
-                          </td>
+              {/* Customer Info Header (Print button removed from top as requested) */}
+              <div className="bg-white p-4 rounded-3xl border border-slate-200/90 shadow-xs flex items-center justify-between gap-3">
+                <div className="flex items-center gap-3">
+                  <div className="w-10 h-10 rounded-2xl bg-emerald-100 text-emerald-700 flex items-center justify-center font-bold text-sm">
+                    {currentTable.number}
+                  </div>
+                  <div>
+                    <div className="flex items-center gap-2">
+                      <h3 className="text-sm font-bold text-slate-900">
+                        {currentTable.name}
+                        {activeParty ? ` • ${activeParty.partyName}` : ''}
+                      </h3>
+                      <Badge variant="active" size="sm">
+                        Bill #{currentBill?.id ? currentBill.id.slice(-6).toUpperCase() : 'NEW'}
+                      </Badge>
+                    </div>
+                    {editingCustomer ? (
+                      <div className="flex items-center gap-2 mt-1">
+                        <input
+                          type="text"
+                          value={customName}
+                          onChange={(e) => setCustomName(e.target.value)}
+                          placeholder="Customer Name"
+                          className="px-2 py-0.5 text-xs bg-slate-50 border border-slate-200 rounded-lg text-slate-800 font-semibold"
+                        />
+                        <input
+                          type="tel"
+                          value={customPhone}
+                          onChange={(e) => setCustomPhone(e.target.value.replace(/\D/g, '').slice(0, 10))}
+                          placeholder="Phone Number"
+                          className="px-2 py-0.5 text-xs bg-slate-50 border border-slate-200 rounded-lg text-slate-800 font-semibold w-28"
+                        />
+                        <button
+                          onClick={handleSaveCustomer}
+                          className="p-1 text-emerald-600 hover:bg-emerald-50 rounded-md cursor-pointer"
+                        >
+                          <Check className="w-4 h-4" />
+                        </button>
+                      </div>
+                    ) : (
+                      <p className="text-xs text-slate-500 mt-0.5 flex items-center gap-2">
+                        <span>{customName || detectedCustomerName || 'Guest'}</span>
+                        {customPhone || detectedCustomerPhone ? (
+                          <span className="font-semibold text-slate-700">
+                            • +91 {customPhone || detectedCustomerPhone}
+                          </span>
+                        ) : null}
+                        <button
+                          onClick={() => setEditingCustomer(true)}
+                          className="text-[11px] text-emerald-600 hover:underline font-semibold cursor-pointer ml-1"
+                        >
+                          Edit
+                        </button>
+                      </p>
+                    )}
+                  </div>
+                </div>
+              </div>
 
-                          <td className="py-3.5 text-center">
-                            <span className="font-bold text-slate-800 text-xs px-3 py-1 bg-slate-100 border border-slate-200 rounded-lg inline-block">
-                              × {item.quantity}
+              {/* Order Items Table */}
+              <div className="bg-white rounded-3xl border border-slate-200/90 shadow-xs overflow-hidden">
+                <div className="p-4 border-b border-slate-100 flex items-center justify-between">
+                  <div>
+                    <h3 className="text-xs font-bold text-slate-900">
+                      Dishes & Items ({billItems.length} items)
+                    </h3>
+                    <p className="text-[11px] text-slate-400">
+                      Live synced from Kitchen & Waiter tickets
+                    </p>
+                  </div>
+                  {tableOrders.length > 0 && (
+                    <span className="text-[11px] font-bold text-slate-500 font-mono">
+                      {tableOrders.length} Order Round{tableOrders.length > 1 ? 's' : ''}
+                    </span>
+                  )}
+                </div>
+
+                {billItems.length === 0 ? (
+                  <div className="p-8 text-center space-y-2">
+                    <UtensilsCrossed className="w-8 h-8 text-slate-300 mx-auto" />
+                    <p className="text-xs font-semibold text-slate-600">No active orders placed yet</p>
+                  </div>
+                ) : (
+                  <div className="divide-y divide-slate-100 max-h-[320px] overflow-y-auto">
+                    <div className="grid grid-cols-12 px-4 py-2.5 bg-slate-50/80 text-[11px] font-bold text-slate-500 uppercase tracking-wider sticky top-0 z-10 backdrop-blur-xs">
+                      <span className="col-span-6">Item Description</span>
+                      <span className="col-span-2 text-center">Qty</span>
+                      <span className="col-span-2 text-right">Price</span>
+                      <span className="col-span-2 text-right">Amount</span>
+                    </div>
+
+                    {billItems.map((item, idx) => (
+                      <div
+                        key={idx}
+                        className="grid grid-cols-12 px-4 py-3 items-center text-xs text-slate-800 hover:bg-slate-50/50 transition-colors"
+                      >
+                        <div className="col-span-6 flex items-center gap-2.5 min-w-0">
+                          {item.image && (
+                            <img
+                              src={item.image}
+                              alt={item.name}
+                              className="w-8 h-8 rounded-lg object-cover border border-slate-100 shrink-0"
+                            />
+                          )}
+                          <div className="truncate">
+                            <span className="font-bold text-slate-900 block truncate">
+                              {item.name}
                             </span>
-                          </td>
+                            {item.variant && item.variant !== 'Regular' && (
+                              <span className="text-[10px] text-slate-400">({item.variant})</span>
+                            )}
+                          </div>
+                        </div>
 
-                          <td className="py-3.5 text-right font-medium text-slate-700">
-                            {formatINR(item.price)}
-                          </td>
+                        <div className="col-span-2 text-center font-bold text-slate-900">
+                          {item.quantity}×
+                        </div>
 
-                          <td className="py-3.5 text-right font-bold text-slate-900">
-                            {formatINR(item.price * item.quantity)}
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
+                        <div className="col-span-2 text-right text-slate-500">
+                          {formatINR(item.price)}
+                        </div>
 
-                {/* Special instructions box */}
-                <div className="mt-4 p-3.5 bg-emerald-50/40 rounded-2xl border border-emerald-100/70">
-                  <p className="text-xs font-semibold text-emerald-900 mb-1 flex items-center gap-1.5">
-                    <span className="w-2 h-2 rounded-full bg-emerald-500" />
-                    Special Instructions (from Waiter)
-                  </p>
-                  <p className="text-xs text-slate-600 italic">
-                    {currentBill?.notes || 'e.g. Less spice, no onion...'}
-                  </p>
-                </div>
-              </>
-            )}
-          </div>
-
-          {/* Bottom Bar Payment Actions (ONLY Cash & UPI - WhatsApp send happens AFTER payment!) */}
-          {billItems.length > 0 && (
-            <div className="pt-6 border-t border-slate-100 mt-6 flex flex-col md:flex-row items-center justify-between gap-4">
-              <div>
-                <span className="text-xs font-medium text-slate-500">Total Amount Due</span>
-                <h3 className="text-2xl font-black text-slate-900">{formatINR(computedTotal)}</h3>
-                {discountAmount > 0 && (
-                  <p className="text-[11px] text-emerald-600 font-semibold">
-                    Includes ₹ {discountAmount} discount
-                  </p>
+                        <div className="col-span-2 text-right font-bold text-slate-900">
+                          {formatINR(item.price * item.quantity)}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
                 )}
               </div>
 
-              {/* Payment Action Buttons: Cash & UPI */}
-              <div className="flex items-center gap-3 w-full md:w-auto">
-                {/* Cash button */}
-                <Button
-                  variant="primary"
-                  size="md"
-                  onClick={() => setShowCashModal(true)}
-                  className="flex-1 md:flex-initial bg-emerald-600 hover:bg-emerald-700 font-bold px-6 py-3 rounded-xl shadow-md text-sm"
-                  leftIcon={<Banknote className="w-5 h-5 mr-1" />}
-                >
-                  Pay with Cash
-                </Button>
+              {/* Clean, Aligned Billing Summary & Payment Action Bar with Print Bill button */}
+              <div className="bg-white p-5 rounded-3xl border border-slate-200/90 shadow-md space-y-4">
+                {/* Summary Row */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pb-4 border-b border-slate-100 items-center">
+                  <div className="space-y-2 text-xs">
+                    <div className="flex justify-between text-slate-500">
+                      <span>Items Subtotal:</span>
+                      <span className="font-bold text-slate-900">{formatINR(computedSubtotal)}</span>
+                    </div>
+                    <div className="flex justify-between items-center text-slate-500">
+                      <div className="flex items-center gap-1.5">
+                        <span>Discount:</span>
+                        <button
+                          onClick={() => setShowDiscountModal(true)}
+                          className="text-[10px] font-bold text-emerald-700 bg-emerald-50 hover:bg-emerald-100 px-1.5 py-0.5 rounded cursor-pointer"
+                        >
+                          {discountAmount > 0 ? 'Edit' : '+ Add'}
+                        </button>
+                      </div>
+                      <span className={discountAmount > 0 ? 'text-emerald-600 font-bold' : 'text-slate-400'}>
+                        {discountAmount > 0 ? `- ${formatINR(discountAmount)}` : '₹ 0'}
+                      </span>
+                    </div>
+                    <div className="flex justify-between text-slate-500">
+                      <span>GST (5%):</span>
+                      <span className="font-bold text-slate-900">{formatINR(computedTax)}</span>
+                    </div>
+                  </div>
 
-                {/* UPI button */}
-                <Button
-                  variant="blue"
-                  size="md"
-                  onClick={() => setShowUpiModal(true)}
-                  className="flex-1 md:flex-initial font-bold px-6 py-3 rounded-xl shadow-md text-sm"
-                  leftIcon={<QrCode className="w-5 h-5 mr-1" />}
-                >
-                  Pay with UPI
-                </Button>
+                  {/* Prominent Emerald Total Box */}
+                  <div className="bg-emerald-50/90 p-4 rounded-2xl border border-emerald-200 flex flex-col justify-between">
+                    <div className="flex items-center justify-between text-xs font-bold text-emerald-950 uppercase tracking-wider">
+                      <span>Total Amount Due</span>
+                      <span className="text-[10px] font-bold text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded-full">
+                        GST Included
+                      </span>
+                    </div>
+                    <div className="text-2xl sm:text-3xl font-black text-emerald-900 mt-1">
+                      {formatINR(computedTotal)}
+                    </div>
+                  </div>
+                </div>
+
+                {/* Settlement & Print Action Buttons Bar */}
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                  <button
+                    type="button"
+                    disabled={computedTotal <= 0}
+                    onClick={() => setShowCashModal(true)}
+                    className="py-3 px-3 rounded-2xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white font-bold text-xs flex items-center justify-center gap-2 shadow-sm transition-all active:scale-98 cursor-pointer"
+                  >
+                    <Banknote className="w-4 h-4" />
+                    <span>Settle Cash</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    disabled={computedTotal <= 0}
+                    onClick={() => setShowUpiModal(true)}
+                    className="py-3 px-3 rounded-2xl bg-blue-600 hover:bg-blue-500 disabled:opacity-50 text-white font-bold text-xs flex items-center justify-center gap-2 shadow-sm transition-all active:scale-98 cursor-pointer"
+                  >
+                    <QrCode className="w-4 h-4" />
+                    <span>UPI / QR</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    disabled={computedTotal <= 0}
+                    onClick={() => setShowCardModal(true)}
+                    className="py-3 px-3 rounded-2xl bg-purple-600 hover:bg-purple-500 disabled:opacity-50 text-white font-bold text-xs flex items-center justify-center gap-2 shadow-sm transition-all active:scale-98 cursor-pointer"
+                  >
+                    <CreditCard className="w-4 h-4" />
+                    <span>Card / POS</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={handlePrintBill}
+                    className="py-3 px-3 rounded-2xl bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs flex items-center justify-center gap-2 border border-slate-800 transition-all active:scale-98 cursor-pointer"
+                    title="Direct Print Bill (Ctrl+P)"
+                  >
+                    <Printer className="w-4 h-4 text-emerald-400" />
+                    <span>Print Bill</span>
+                  </button>
+                </div>
               </div>
             </div>
           )}
         </div>
       </div>
 
-      {/* ================= WHATSAPP E-BILL & PHOTO INVOICE MODAL (Triggered After Payment) ================= */}
-      {showWhatsAppModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs animate-in fade-in duration-150">
-          <div className="bg-white rounded-3xl max-w-lg w-full p-6 shadow-2xl border border-slate-200 space-y-4 animate-in zoom-in-95 max-h-[92vh] overflow-y-auto">
-            {/* Header */}
-            <div className="flex items-center justify-between pb-3 border-b border-slate-100">
-              <div className="flex items-center gap-2.5">
-                <div className="w-9 h-9 rounded-xl bg-[#25D366]/20 text-[#25D366] flex items-center justify-center">
-                  <MessageCircle className="w-5 h-5" />
-                </div>
-                <div>
-                  <h3 className="text-base font-bold text-slate-900">Send Bill via WhatsApp</h3>
-                  <p className="text-[11px] text-emerald-700 font-semibold">
-                    ✓ Payment Settled ({lastPaidBillInfo?.paymentMode || 'Direct'}) • Digital Invoice Ready
-                  </p>
-                </div>
-              </div>
-              <button
-                onClick={() => setShowWhatsAppModal(false)}
-                className="text-slate-400 hover:text-slate-600 p-1.5 rounded-lg cursor-pointer"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
+      {/* ================= HIDDEN PRINTABLE THERMAL RECEIPT TEMPLATE (DIRECT TO PRINTER VIA WINDOW.PRINT) ================= */}
+      <div id="printable-receipt" className="hidden print:block font-mono text-xs leading-relaxed text-slate-900">
+        {/* Restaurant Header */}
+        <div className="text-center pb-3 border-b border-dashed border-slate-300">
+          <h2 className="text-base font-bold uppercase tracking-wider text-slate-900">
+            {settings.restaurantName}
+          </h2>
+          <p className="text-[11px] text-slate-600 mt-0.5">{settings.tagline}</p>
+          <p className="text-[10px] text-slate-500 mt-1 max-w-[240px] mx-auto">{settings.address}</p>
+          <p className="text-[10px] text-slate-500">Ph: {settings.phone}</p>
+          <p className="text-[10px] text-slate-500 font-semibold mt-0.5">GSTIN: {settings.gstin}</p>
+        </div>
 
-            {/* Recipient Phone input - ALWAYS auto-populated */}
-            <div className="space-y-1.5">
-              <div className="flex items-center justify-between">
-                <label className="block text-xs font-bold text-slate-700">
-                  Customer WhatsApp Mobile Number
-                </label>
-                <span className="text-[10px] font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-md border border-emerald-200">
-                  ✓ Auto-filled from Seating / Order
-                </span>
-              </div>
-              <div className="relative">
-                <span className="absolute left-3.5 top-2.5 text-xs font-bold text-slate-400 pointer-events-none">
-                  +91
-                </span>
-                <input
-                  type="tel"
-                  maxLength={10}
-                  value={customPhone || lastPaidBillInfo?.customerPhone || ''}
-                  onChange={(e) => setCustomPhone(e.target.value.replace(/\D/g, ''))}
-                  placeholder="Enter 10-digit WhatsApp number"
-                  className="w-full pl-11 pr-3 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm font-bold text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#25D366]"
-                />
-              </div>
-            </div>
-
-            {/* Tabs: Photo of the Bill vs Text Preview */}
-            <div className="flex border-b border-slate-200 text-xs font-bold">
-              <button
-                type="button"
-                onClick={() => setWhatsappTab('photo')}
-                className={`py-2 px-4 flex items-center gap-1.5 border-b-2 transition-all cursor-pointer ${
-                  whatsappTab === 'photo'
-                    ? 'border-emerald-600 text-emerald-700'
-                    : 'border-transparent text-slate-500 hover:text-slate-800'
-                }`}
-              >
-                <ImageIcon className="w-4 h-4" />
-                Photo of the Bill
-              </button>
-              <button
-                type="button"
-                onClick={() => setWhatsappTab('message')}
-                className={`py-2 px-4 flex items-center gap-1.5 border-b-2 transition-all cursor-pointer ${
-                  whatsappTab === 'message'
-                    ? 'border-emerald-600 text-emerald-700'
-                    : 'border-transparent text-slate-500 hover:text-slate-800'
-                }`}
-              >
-                <FileText className="w-4 h-4" />
-                WhatsApp Message Text
-              </button>
-            </div>
-
-            {/* Tab 1: Rendered High-Fidelity Photo Bill Card */}
-            {whatsappTab === 'photo' && (
-              <div className="space-y-3">
-                <div className="bg-[#FAF9F5] p-4 rounded-2xl border border-slate-200 shadow-inner relative overflow-hidden">
-                  {/* Photo Bill Card Content */}
-                  <div className="bg-white rounded-xl p-4 border border-slate-200/80 shadow-xs space-y-3 relative">
-                    {/* Header */}
-                    <div className="text-center pb-2 border-b border-dashed border-slate-200">
-                      <h4 className="text-xs font-black text-emerald-900 uppercase tracking-wide">
-                        🌿 {settings.restaurantName}
-                      </h4>
-                      <p className="text-[10px] text-slate-500">{settings.address}</p>
-                      <p className="text-[9px] text-slate-400">
-                        GSTIN: {settings.gstin} | Ph: {settings.phone}
-                      </p>
-                    </div>
-
-                    {/* Meta */}
-                    <div className="flex justify-between text-[11px] font-semibold text-slate-700">
-                      <span>Bill #{lastPaidBillInfo?.billNo || '832361'}</span>
-                      <span>{lastPaidBillInfo?.tableName || currentTable.name}</span>
-                    </div>
-                    <div className="flex justify-between text-[10px] text-slate-500">
-                      <span>{lastPaidBillInfo?.customerName || 'Valued Guest'}</span>
-                      <span>{formatDate(currentTime)}, {formatTime(currentTime)}</span>
-                    </div>
-
-                    {/* Items */}
-                    <div className="divide-y divide-slate-100 text-[11px] pt-1">
-                      {(lastPaidBillInfo?.items || billItems).map((it, idx) => (
-                        <div key={idx} className="py-1 flex justify-between">
-                          <span>{it.quantity}x {it.name}</span>
-                          <span className="font-bold text-slate-900">{formatINR(it.price * it.quantity)}</span>
-                        </div>
-                      ))}
-                    </div>
-
-                    {/* Totals */}
-                    <div className="pt-2 border-t border-slate-200 space-y-0.5 text-xs">
-                      <div className="flex justify-between text-slate-600">
-                        <span>Subtotal:</span>
-                        <span>{formatINR(lastPaidBillInfo?.subtotal || computedSubtotal)}</span>
-                      </div>
-                      {(lastPaidBillInfo?.discountAmount || discountAmount) > 0 && (
-                        <div className="flex justify-between text-rose-600 font-semibold">
-                          <span>Discount:</span>
-                          <span>- {formatINR(lastPaidBillInfo?.discountAmount || discountAmount)}</span>
-                        </div>
-                      )}
-                      <div className="flex justify-between text-slate-600">
-                        <span>GST (5%):</span>
-                        <span>{formatINR(lastPaidBillInfo?.taxAmount || computedTax)}</span>
-                      </div>
-                      <div className="flex justify-between text-sm font-black text-slate-900 pt-1 border-t border-slate-100">
-                        <span>Grand Total:</span>
-                        <span className="text-emerald-700">{formatINR(lastPaidBillInfo?.total || computedTotal)}</span>
-                      </div>
-                    </div>
-
-                    {/* Paid Stamp */}
-                    <div className="text-center pt-2">
-                      <span className="inline-block px-3 py-1 rounded-lg border-2 border-emerald-600 text-emerald-700 font-extrabold text-[11px] uppercase tracking-wider">
-                        ✓ PAID ({lastPaidBillInfo?.paymentMode || 'Cash'})
-                      </span>
-                    </div>
-                  </div>
-                </div>
-
-                {/* Direct Photo Actions */}
-                <div className="flex flex-col sm:flex-row items-center gap-2 pt-1">
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    className="w-full sm:flex-1 font-bold text-slate-700 hover:bg-slate-50"
-                    onClick={handleCopyPhotoToClipboard}
-                    leftIcon={copiedPhoto ? <Check className="w-4 h-4 text-emerald-600" /> : <Copy className="w-4 h-4 text-emerald-600" />}
-                  >
-                    {copiedPhoto ? 'Photo Copied!' : 'Copy Photo (Paste in WhatsApp)'}
-                  </Button>
-
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    className="w-full sm:w-auto font-bold text-slate-700 hover:bg-slate-50"
-                    onClick={handleDownloadPhotoBill}
-                    leftIcon={<Download className="w-4 h-4 text-slate-500" />}
-                    title="Download PNG image"
-                  >
-                    Save PNG
-                  </Button>
-                </div>
-
-                <div className="p-2.5 bg-emerald-50 rounded-xl border border-emerald-200/80 text-[11px] text-emerald-900 flex items-start gap-2">
-                  <Sparkles className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
-                  <span>
-                    <strong>Direct WhatsApp Sharing:</strong> Clicking &ldquo;Send on WhatsApp&rdquo; opens the chat with invoice details. On mobile/supported devices it attaches the photo directly; on web/desktop, simply press <strong>Ctrl+V</strong> to paste the copied image!
-                  </span>
-                </div>
-              </div>
-            )}
-
-            {/* Tab 2: WhatsApp Chat Bubble Text Preview */}
-            {whatsappTab === 'message' && (
-              <div className="space-y-2">
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-semibold text-slate-600">WhatsApp Message Content:</span>
-                  <button
-                    type="button"
-                    onClick={handleCopyBill}
-                    className="text-[11px] text-emerald-600 hover:text-emerald-700 font-bold flex items-center gap-1 cursor-pointer"
-                  >
-                    {copiedText ? (
-                      <>
-                        <Check className="w-3.5 h-3.5 text-emerald-600" /> Copied!
-                      </>
-                    ) : (
-                      <>
-                        <Copy className="w-3.5 h-3.5" /> Copy Message Text
-                      </>
-                    )}
-                  </button>
-                </div>
-
-                <div className="bg-[#EFEAE2] p-3.5 rounded-2xl border border-slate-200 max-h-48 overflow-y-auto text-xs font-mono leading-relaxed text-slate-900 shadow-inner">
-                  <pre className="whitespace-pre-wrap font-sans text-xs">
-                    {generateWhatsAppBillMessage()}
-                  </pre>
-                </div>
-              </div>
-            )}
-
-            {/* Actions */}
-            <div className="flex gap-2 pt-2 border-t border-slate-100">
-              <Button
-                variant="outline"
-                className="flex-1"
-                onClick={() => setShowWhatsAppModal(false)}
-              >
-                Close
-              </Button>
-              <Button
-                variant="primary"
-                className="flex-1 bg-[#25D366] hover:bg-[#20ba5a] text-white border-0 font-bold shadow-md"
-                onClick={handleSendViaWhatsApp}
-                leftIcon={<Send className="w-4 h-4 mr-1" />}
-                rightIcon={<ExternalLink className="w-3.5 h-3.5 ml-1 opacity-70" />}
-              >
-                Send Bill on WhatsApp
-              </Button>
-            </div>
+        {/* Bill Meta */}
+        <div className="py-2.5 border-b border-dashed border-slate-300 text-[11px] space-y-1">
+          <div className="flex justify-between">
+            <span>Bill No: <strong className="font-semibold">#{receiptBillNumber}</strong></span>
+            <span>Table: <strong className="font-semibold">{activeParty ? `${currentTable.name} (${activeParty.partyName})` : currentTable.name}</strong></span>
+          </div>
+          <div className="flex justify-between text-slate-600">
+            <span>Date: {new Date().toLocaleDateString('en-IN')}</span>
+            <span>Time: {formatTimeFromIso(currentBill?.paidAt || new Date().toISOString())}</span>
+          </div>
+          <div className="flex justify-between text-slate-600">
+            <span>Customer: {customName || detectedCustomerName || 'Guest'}</span>
+            <span>Cashier: {currentUser?.name || 'Cashier'}</span>
           </div>
         </div>
-      )}
+
+        {/* Items Table */}
+        <div className="py-3 border-b border-dashed border-slate-300">
+          <div className="flex justify-between font-bold text-[11px] pb-1.5 border-b border-slate-200">
+            <span className="w-1/2">ITEM</span>
+            <span className="w-1/6 text-center">QTY</span>
+            <span className="w-1/6 text-right">RATE</span>
+            <span className="w-1/6 text-right">AMT</span>
+          </div>
+          <div className="divide-y divide-slate-100 py-1">
+            {billItems.map((item, idx) => (
+              <div key={idx} className="flex justify-between py-1 text-[11px]">
+                <span className="w-1/2 font-medium truncate pr-1">{item.name}</span>
+                <span className="w-1/6 text-center">{item.quantity}</span>
+                <span className="w-1/6 text-right">{item.price}</span>
+                <span className="w-1/6 text-right font-medium">{item.price * item.quantity}</span>
+              </div>
+            ))}
+          </div>
+        </div>
+
+        {/* Totals */}
+        <div className="py-2.5 space-y-1 text-[11px]">
+          <div className="flex justify-between text-slate-600">
+            <span>Sub Total:</span>
+            <span>{formatINR(computedSubtotal)}</span>
+          </div>
+          {discountAmount > 0 && (
+            <div className="flex justify-between text-emerald-600">
+              <span>Discount:</span>
+              <span>- {formatINR(discountAmount)}</span>
+            </div>
+          )}
+          {computedTax > 0 && (
+            <div className="flex justify-between text-slate-600">
+              <span>GST ({settings.gstPercent}%):</span>
+              <span>{formatINR(computedTax)}</span>
+            </div>
+          )}
+          <div className="flex justify-between text-sm font-bold pt-2 border-t border-dashed border-slate-300">
+            <span>GRAND TOTAL:</span>
+            <span>{formatINR(computedTotal)}</span>
+          </div>
+          {currentBill?.paymentMode && (
+            <div className="flex justify-between text-slate-600 pt-1 text-[10px]">
+              <span>Payment Mode:</span>
+              <span className="font-semibold uppercase">{currentBill.paymentMode}</span>
+            </div>
+          )}
+        </div>
+
+        {/* Footer */}
+        <div className="text-center pt-3 border-t border-dashed border-slate-300 text-[10px] text-slate-500 space-y-1">
+          <p>{settings.receiptFooter}</p>
+          <p className="font-mono text-[9px] tracking-wider text-slate-400">--- POWERED BY GREEN LEAF POS ---</p>
+        </div>
+      </div>
 
       {/* ================= CASH PAYMENT MODAL ================= */}
       {showCashModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs animate-in fade-in duration-150">
-          <div className="bg-white rounded-3xl max-w-sm w-full p-6 shadow-2xl border border-slate-200 space-y-5 animate-in zoom-in-95">
-            <div className="flex items-center justify-between pb-2 border-b border-slate-100">
+          <div className="bg-white rounded-3xl max-w-sm w-full p-6 shadow-2xl border border-slate-200 animate-in zoom-in-95 space-y-4">
+            <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
-                <div className="w-8 h-8 rounded-lg bg-emerald-100 text-emerald-700 flex items-center justify-center">
-                  <Banknote className="w-4 h-4" />
+                <div className="w-8 h-8 rounded-xl bg-emerald-100 text-emerald-700 flex items-center justify-center font-bold">
+                  <Banknote className="w-5 h-5" />
                 </div>
-                <h3 className="text-base font-bold text-slate-900">Cash Payment</h3>
+                <h3 className="text-sm font-bold text-slate-900">Cash Settlement</h3>
               </div>
               <button
                 onClick={() => setShowCashModal(false)}
-                className="text-slate-400 hover:text-slate-600 p-1 rounded-md cursor-pointer"
+                className="p-1 text-slate-400 hover:text-slate-600 rounded-lg cursor-pointer"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
 
-            <div className="bg-slate-50 p-4 rounded-2xl text-center space-y-1">
-              <p className="text-xs text-slate-500">Total Bill Due</p>
-              <h2 className="text-3xl font-extrabold text-emerald-700">{formatINR(computedTotal)}</h2>
-            </div>
-
-            {/* Quick cash denomination chips */}
-            <div>
-              <p className="text-xs font-semibold text-slate-600 mb-2">Quick Cash Received:</p>
-              <div className="grid grid-cols-4 gap-2">
-                {[computedTotal, 500, 1000, 2000].map((amt, idx) => (
-                  <button
-                    key={idx}
-                    type="button"
-                    onClick={() => setCashReceived(amt)}
-                    className={`py-1.5 px-2 rounded-xl text-xs font-bold border transition-all cursor-pointer ${
-                      cashReceived === amt
-                        ? 'bg-emerald-600 text-white border-emerald-600 shadow-xs'
-                        : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
-                    }`}
-                  >
-                    {formatINR(amt)}
-                  </button>
-                ))}
-              </div>
+            <div className="bg-emerald-50 p-4 rounded-2xl border border-emerald-200 text-center">
+              <p className="text-xs font-bold text-emerald-800">Total Bill Amount</p>
+              <p className="text-2xl font-black text-emerald-950 mt-0.5">{formatINR(computedTotal)}</p>
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">
-                Custom Cash Amount Received (₹)
+              <label className="block text-xs font-bold text-slate-700 mb-1">
+                Cash Received from Customer (₹)
               </label>
               <input
                 type="number"
-                min={computedTotal}
-                value={cashReceived}
-                onChange={(e) => setCashReceived(Number(e.target.value))}
-                className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm font-bold text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                value={cashReceived || ''}
+                onChange={(e) => setCashReceived(Number(e.target.value) || 0)}
+                placeholder="Enter amount"
+                className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-base font-bold text-slate-900"
               />
             </div>
 
-            {/* Change due calculation */}
-            <div className="bg-emerald-50/60 border border-emerald-200/80 p-3 rounded-xl flex items-center justify-between text-xs">
-              <span className="font-semibold text-emerald-950">Change to Return:</span>
-              <span className="text-base font-bold text-emerald-700">
-                {formatINR(Math.max(0, cashReceived - computedTotal))}
+            {/* Quick Currency Presets */}
+            <div className="grid grid-cols-4 gap-1.5">
+              {[computedTotal, 500, 1000, 2000].map((amt) => (
+                <button
+                  key={amt}
+                  type="button"
+                  onClick={() => setCashReceived(amt)}
+                  className="py-1.5 px-2 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold transition-colors cursor-pointer"
+                >
+                  ₹{amt}
+                </button>
+              ))}
+            </div>
+
+            {/* Change Due Calculation */}
+            <div className="p-3 rounded-xl bg-slate-100 flex items-center justify-between text-xs">
+              <span className="font-semibold text-slate-600">Change Due to Customer:</span>
+              <span className={`font-black text-sm ${cashReceived >= computedTotal ? 'text-emerald-700' : 'text-rose-600'}`}>
+                {cashReceived >= computedTotal ? formatINR(cashReceived - computedTotal) : 'Short Amount'}
               </span>
             </div>
 
-            <Button
-              variant="primary"
-              className="w-full py-3.5 rounded-2xl font-bold shadow-md"
-              disabled={cashReceived < computedTotal}
-              onClick={handleCashPayment}
-            >
-              Complete Payment &gt;
-            </Button>
+            <div className="pt-2 flex gap-2">
+              <button
+                type="button"
+                onClick={() => setShowCashModal(false)}
+                className="flex-1 py-2.5 rounded-xl border border-slate-200 text-slate-700 font-bold text-xs cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={cashReceived < computedTotal}
+                onClick={() =>
+                  handlePay('Cash', {
+                    cashReceived,
+                    cashChange: Math.max(0, cashReceived - computedTotal),
+                  })
+                }
+                className="flex-1 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white font-bold text-xs cursor-pointer shadow-sm"
+              >
+                Complete Settle
+              </button>
+            </div>
           </div>
         </div>
       )}
 
-      {/* ================= UPI PAYMENT MODAL ================= */}
+      {/* ================= UPI / QR MODAL ================= */}
       {showUpiModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs animate-in fade-in duration-150">
-          <div className="bg-white rounded-3xl max-w-sm w-full p-6 shadow-2xl border border-slate-200 text-center space-y-4 animate-in zoom-in-95">
-            <div className="flex items-center justify-between pb-2 border-b border-slate-100">
+          <div className="bg-white rounded-3xl max-w-sm w-full p-6 shadow-2xl border border-slate-200 animate-in zoom-in-95 space-y-4 text-center">
+            <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
-                <div className="w-8 h-8 rounded-lg bg-blue-100 text-blue-700 flex items-center justify-center">
-                  <QrCode className="w-4 h-4" />
+                <div className="w-8 h-8 rounded-xl bg-blue-100 text-blue-700 flex items-center justify-center font-bold">
+                  <QrCode className="w-5 h-5" />
                 </div>
-                <h3 className="text-base font-bold text-slate-900 text-left">Scan & Pay via UPI</h3>
+                <h3 className="text-sm font-bold text-slate-900">UPI Instant Payment</h3>
               </div>
               <button
                 onClick={() => setShowUpiModal(false)}
-                className="text-slate-400 hover:text-slate-600 p-1 rounded-md cursor-pointer"
+                className="p-1 text-slate-400 hover:text-slate-600 rounded-lg cursor-pointer"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
 
-            <div className="bg-slate-50 p-3 rounded-2xl">
-              <p className="text-xs text-slate-500">Amount Due</p>
-              <h2 className="text-2xl font-extrabold text-blue-700">{formatINR(computedTotal)}</h2>
+            <div className="bg-slate-50 p-4 rounded-2xl border border-slate-200 flex flex-col items-center">
+              {/* QR Display */}
+              <div className="p-3 bg-white rounded-2xl shadow-sm border border-slate-200/90 max-w-[220px] w-full flex items-center justify-center">
+                <img
+                  src={
+                    settings.upiQrImage ||
+                    `https://api.qrserver.com/v1/create-qr-code/?size=220x220&data=${encodeURIComponent(
+                      `upi://pay?pa=${settings.upiId || 'greenleaf@upi'}&pn=${encodeURIComponent(
+                        settings.upiName || settings.restaurantName
+                      )}&am=${computedTotal}&cu=INR`
+                    )}`
+                  }
+                  alt="UPI QR Code"
+                  className="w-44 h-44 object-contain rounded-xl"
+                />
+              </div>
+              <div className="mt-3 space-y-1">
+                <p className="text-base font-black text-slate-900">{formatINR(computedTotal)}</p>
+                <p className="text-xs font-bold text-slate-800">{settings.upiName || settings.restaurantName}</p>
+                <p className="text-[11px] text-slate-500 font-mono">UPI ID: {settings.upiId || 'greenleaf@upi'}</p>
+                {settings.upiQrImage ? (
+                  <span className="inline-block text-[9px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800">
+                    Custom Merchant QR
+                  </span>
+                ) : (
+                  <span className="inline-block text-[9px] font-bold px-2 py-0.5 rounded-full bg-blue-100 text-blue-800">
+                    Auto Dynamic QR
+                  </span>
+                )}
+              </div>
             </div>
 
-            {/* Generated UPI QR Code */}
-            <div className="p-4 bg-white border-2 border-dashed border-slate-300 rounded-2xl inline-block shadow-xs">
-              <img
-                src={`https://api.qrserver.com/v1/create-qr-code/?size=180x180&data=${encodeURIComponent(
-                  `upi://pay?pa=${settings.upiId}&pn=${encodeURIComponent(
-                    settings.upiName
-                  )}&am=${computedTotal}&cu=INR`
-                )}`}
-                alt="UPI QR Code"
-                className="w-40 h-40 mx-auto"
-              />
-              <p className="text-[11px] font-mono text-slate-500 mt-2 font-semibold">
-                UPI ID: {settings.upiId}
-              </p>
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={() => setShowUpiModal(false)}
+                className="flex-1 py-2.5 rounded-xl border border-slate-200 text-slate-700 font-bold text-xs cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  handlePay('UPI', {
+                    upiTxnId: `UPI-${Date.now().toString().slice(-6)}`,
+                  })
+                }
+                className="flex-1 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-bold text-xs cursor-pointer shadow-sm"
+              >
+                Verify & Settle
+              </button>
             </div>
-
-            <p className="text-xs text-slate-400">
-              Accepts Google Pay, PhonePe, Paytm, and all BHIM UPI apps.
-            </p>
-
-            <Button
-              variant="blue"
-              className="w-full py-3.5 rounded-2xl font-bold shadow-md"
-              onClick={handleUpiPayment}
-              leftIcon={<CheckCircle className="w-4 h-4" />}
-            >
-              Mark as Paid
-            </Button>
           </div>
         </div>
       )}
 
-      {/* ================= DISCOUNT / SPLIT BILL MODAL ================= */}
-      {showDiscountModal && (
+      {/* ================= CARD MODAL ================= */}
+      {showCardModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs animate-in fade-in duration-150">
-          <div className="bg-white rounded-3xl max-w-sm w-full p-6 shadow-2xl border border-slate-200 space-y-4 animate-in zoom-in-95">
-            <div className="flex items-center justify-between pb-2 border-b border-slate-100">
-              <h3 className="text-base font-bold text-slate-900">Discount & Bill Split</h3>
+          <div className="bg-white rounded-3xl max-w-sm w-full p-6 shadow-2xl border border-slate-200 animate-in zoom-in-95 space-y-4 text-center">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <div className="w-8 h-8 rounded-xl bg-purple-100 text-purple-700 flex items-center justify-center font-bold">
+                  <CreditCard className="w-5 h-5" />
+                </div>
+                <h3 className="text-sm font-bold text-slate-900">Card / POS Terminal</h3>
+              </div>
               <button
-                onClick={() => setShowDiscountModal(false)}
-                className="text-slate-400 hover:text-slate-600 p-1 cursor-pointer"
+                onClick={() => setShowCardModal(false)}
+                className="p-1 text-slate-400 hover:text-slate-600 rounded-lg cursor-pointer"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
 
-            {/* Discount section */}
-            <div className="space-y-2">
-              <label className="block text-xs font-semibold text-slate-700">Apply Discount</label>
-              <div className="flex gap-2">
-                <button
-                  type="button"
-                  onClick={() => setDiscountType('percentage')}
-                  className={`flex-1 py-1.5 text-xs font-bold rounded-xl border ${
-                    discountType === 'percentage'
-                      ? 'bg-emerald-600 text-white border-emerald-600'
-                      : 'bg-slate-50 text-slate-700 border-slate-200'
-                  }`}
-                >
-                  Percentage (%)
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setDiscountType('flat')}
-                  className={`flex-1 py-1.5 text-xs font-bold rounded-xl border ${
-                    discountType === 'flat'
-                      ? 'bg-emerald-600 text-white border-emerald-600'
-                      : 'bg-slate-50 text-slate-700 border-slate-200'
-                  }`}
-                >
-                  Flat Amount (₹)
-                </button>
-              </div>
-
-              <input
-                type="number"
-                min="0"
-                max={discountType === 'percentage' ? 100 : computedSubtotal}
-                value={discountVal}
-                onChange={(e) => setDiscountVal(Number(e.target.value))}
-                className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm font-bold text-slate-900"
-              />
-
-              <Button
-                variant="primary"
-                size="sm"
-                className="w-full"
-                onClick={handleApplyDiscount}
-              >
-                Apply Discount
-              </Button>
+            <div className="bg-purple-50 p-4 rounded-2xl border border-purple-200">
+              <p className="text-xs font-bold text-purple-800">Swipe or Tap Amount</p>
+              <p className="text-2xl font-black text-purple-950 mt-0.5">{formatINR(computedTotal)}</p>
             </div>
 
-            {/* Split Bill Calculator */}
-            <div className="pt-3 border-t border-slate-100 space-y-2">
-              <label className="block text-xs font-semibold text-slate-700">Split Bill Calculator</label>
-              <div className="flex items-center justify-between bg-slate-50 p-3 rounded-xl border border-slate-200">
-                <span className="text-xs text-slate-600">Split between:</span>
-                <QtyStepper
-                  quantity={splitCount}
-                  min={1}
-                  max={20}
-                  onIncrement={() => setSplitCount((s) => s + 1)}
-                  onDecrement={() => setSplitCount((s) => Math.max(1, s - 1))}
-                />
+            <p className="text-xs text-slate-500">
+              Please swipe / tap the customer card on your POS terminal machine. Click Confirm once approved.
+            </p>
+
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={() => setShowCardModal(false)}
+                className="flex-1 py-2.5 rounded-xl border border-slate-200 text-slate-700 font-bold text-xs cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={() => handlePay('Card')}
+                className="flex-1 py-2.5 rounded-xl bg-purple-600 hover:bg-purple-500 text-white font-bold text-xs cursor-pointer shadow-sm"
+              >
+                Confirm Payment
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ================= DISCOUNT MODAL ================= */}
+      {showDiscountModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs animate-in fade-in duration-150">
+          <div className="bg-white rounded-3xl max-w-sm w-full p-6 shadow-2xl border border-slate-200 animate-in zoom-in-95 space-y-4">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <div className="w-8 h-8 rounded-xl bg-amber-100 text-amber-700 flex items-center justify-center font-bold">
+                  <Percent className="w-5 h-5" />
+                </div>
+                <h3 className="text-sm font-bold text-slate-900">Apply Discount</h3>
+              </div>
+              <button
+                onClick={() => setShowDiscountModal(false)}
+                className="p-1 text-slate-400 hover:text-slate-600 rounded-lg cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            {/* Discount Type Toggle */}
+            <div className="grid grid-cols-2 gap-1 bg-slate-100 p-1 rounded-xl text-xs font-bold">
+              <button
+                onClick={() => setDiscountType('percentage')}
+                className={`py-1.5 rounded-lg cursor-pointer transition-colors ${
+                  discountType === 'percentage' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-500'
+                }`}
+              >
+                Percentage (%)
+              </button>
+              <button
+                onClick={() => setDiscountType('flat')}
+                className={`py-1.5 rounded-lg cursor-pointer transition-colors ${
+                  discountType === 'flat' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-500'
+                }`}
+              >
+                Flat (₹)
+              </button>
+            </div>
+
+            <div>
+              <label className="block text-xs font-bold text-slate-700 mb-1">
+                {discountType === 'percentage' ? 'Discount Percentage (%)' : 'Discount Amount (₹)'}
+              </label>
+              <input
+                type="number"
+                value={discountVal || ''}
+                onChange={(e) => setDiscountVal(Number(e.target.value) || 0)}
+                className="w-full px-3.5 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm font-bold text-slate-900"
+              />
+            </div>
+
+            {/* Quick Percentage Presets */}
+            {discountType === 'percentage' && (
+              <div className="grid grid-cols-4 gap-1.5">
+                {[5, 10, 15, 20].map((pct) => (
+                  <button
+                    key={pct}
+                    type="button"
+                    onClick={() => setDiscountVal(pct)}
+                    className="py-1.5 px-2 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold transition-colors cursor-pointer"
+                  >
+                    {pct}%
+                  </button>
+                ))}
+              </div>
+            )}
+
+            <div className="flex gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => {
+                  if (currentBill) {
+                    applyDiscount(currentBill.id, 'flat', 0);
+                  }
+                  setShowDiscountModal(false);
+                }}
+                className="flex-1 py-2.5 rounded-xl border border-slate-200 text-rose-600 font-bold text-xs cursor-pointer"
+              >
+                Remove
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  if (currentBill) {
+                    applyDiscount(currentBill.id, discountType, discountVal);
+                  }
+                  setShowDiscountModal(false);
+                }}
+                className="flex-1 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs cursor-pointer shadow-sm"
+              >
+                Apply
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ================= DIRECT COUNTER / WALK-IN BILL MODAL ================= */}
+      {showDirectBillModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 bg-slate-900/60 backdrop-blur-xs animate-in fade-in duration-150">
+          <div className="bg-white rounded-3xl max-w-2xl w-full max-h-[90vh] flex flex-col shadow-2xl border border-slate-200 overflow-hidden animate-in zoom-in-95">
+            {/* Modal Header */}
+            <div className="p-4 border-b border-slate-100 flex items-center justify-between bg-slate-50/70">
+              <div className="flex items-center gap-2.5">
+                <div className="w-8 h-8 rounded-xl bg-emerald-100 text-emerald-700 flex items-center justify-center">
+                  <Plus className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 className="text-sm font-black text-slate-900">
+                    Direct Walk-in / Counter Order
+                  </h3>
+                  <p className="text-[11px] text-slate-500">
+                    Quick ordering & instant settlement for walk-in or takeaway guests
+                  </p>
+                </div>
+              </div>
+              <button
+                onClick={() => setShowDirectBillModal(false)}
+                className="p-1.5 text-slate-400 hover:text-slate-600 rounded-lg cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            {/* Modal Body */}
+            <div className="flex-1 p-4 overflow-y-auto space-y-4">
+              {/* Customer details */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 bg-emerald-50/50 p-3 rounded-2xl border border-emerald-200/70">
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                    Customer Name
+                  </label>
+                  <input
+                    type="text"
+                    value={directCustName}
+                    onChange={(e) => setDirectCustName(e.target.value)}
+                    placeholder="e.g. Rahul Sharma"
+                    className="w-full px-3 py-1.5 bg-white border border-slate-200 rounded-xl text-xs font-semibold text-slate-800"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                    Customer Phone (Optional)
+                  </label>
+                  <input
+                    type="tel"
+                    value={directCustPhone}
+                    onChange={(e) => setDirectCustPhone(e.target.value.replace(/\D/g, '').slice(0, 10))}
+                    placeholder="10-digit number"
+                    className="w-full px-3 py-1.5 bg-white border border-slate-200 rounded-xl text-xs font-semibold text-slate-800"
+                  />
+                </div>
               </div>
 
-              <div className="bg-emerald-50 p-3 rounded-xl border border-emerald-200 text-center">
-                <p className="text-[11px] text-emerald-800">Per Person Share</p>
-                <p className="text-xl font-extrabold text-emerald-900">
-                  {formatINR(Math.round(computedTotal / splitCount))}
-                </p>
+              {/* Menu Selection */}
+              <div>
+                <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2 mb-2.5">
+                  <span className="text-xs font-bold text-slate-900">Select Menu Dishes</span>
+                  <div className="flex items-center gap-1.5 w-full sm:w-auto">
+                    <div className="relative flex-1 sm:w-44">
+                      <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
+                      <input
+                        type="text"
+                        value={directSearch}
+                        onChange={(e) => setDirectSearch(e.target.value)}
+                        placeholder="Search menu..."
+                        className="w-full pl-8 pr-2.5 py-1 text-xs bg-slate-50 border border-slate-200 rounded-xl"
+                      />
+                    </div>
+                  </div>
+                </div>
+
+                {/* Categories */}
+                <div className="flex items-center gap-1 overflow-x-auto pb-2">
+                  {categories.map((cat) => (
+                    <button
+                      key={cat}
+                      type="button"
+                      onClick={() => setDirectCategory(cat)}
+                      className={`px-2.5 py-1 rounded-lg text-xs font-bold shrink-0 transition-colors cursor-pointer ${
+                        directCategory === cat
+                          ? 'bg-emerald-600 text-white shadow-xs'
+                          : 'bg-slate-100 hover:bg-slate-200 text-slate-600'
+                      }`}
+                    >
+                      {cat}
+                    </button>
+                  ))}
+                </div>
+
+                {/* Dishes Grid */}
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 max-h-48 overflow-y-auto p-1 border border-slate-100 rounded-2xl">
+                  {filteredDirectMenu.map((item) => {
+                    const inCart = directItems.find((i) => i.menuItemId === item.id);
+                    return (
+                      <div
+                        key={item.id}
+                        onClick={() => handleAddDirectItem(item)}
+                        className={`p-2 rounded-xl border text-left cursor-pointer transition-all flex items-center justify-between ${
+                          inCart
+                            ? 'bg-emerald-50 border-emerald-400 ring-1 ring-emerald-300'
+                            : 'bg-white border-slate-200/80 hover:border-slate-300'
+                        }`}
+                      >
+                        <div className="truncate pr-1">
+                          <p className="text-xs font-bold text-slate-900 truncate">{item.name}</p>
+                          <p className="text-[11px] font-semibold text-emerald-700">{formatINR(item.price)}</p>
+                        </div>
+                        {inCart ? (
+                          <span className="w-5 h-5 rounded-full bg-emerald-600 text-white text-[10px] font-bold flex items-center justify-center shrink-0">
+                            {inCart.quantity}
+                          </span>
+                        ) : (
+                          <Plus className="w-4 h-4 text-slate-400 shrink-0" />
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Selected Dishes summary */}
+              {directItems.length > 0 && (
+                <div className="p-3 bg-slate-50 rounded-2xl border border-slate-200/80 space-y-2">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-bold text-slate-800">
+                      Selected Items ({directItems.length})
+                    </span>
+                    <span className="text-xs font-bold text-emerald-700 font-mono">
+                      Subtotal: {formatINR(directSubtotal)}
+                    </span>
+                  </div>
+                  <div className="space-y-1.5 max-h-28 overflow-y-auto">
+                    {directItems.map((item) => (
+                      <div
+                        key={item.menuItemId}
+                        className="flex items-center justify-between text-xs text-slate-700 py-1 border-b border-slate-200/50"
+                      >
+                        <span className="font-semibold truncate">{item.name}</span>
+                        <div className="flex items-center gap-2">
+                          <span className="text-slate-500 font-mono">
+                            {item.quantity} × {formatINR(item.price)}
+                          </span>
+                          <div className="flex items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={() => handleUpdateDirectQty(item.menuItemId, -1)}
+                              className="w-5 h-5 rounded bg-slate-200 hover:bg-slate-300 text-slate-700 font-bold flex items-center justify-center text-xs cursor-pointer"
+                            >
+                              -
+                            </button>
+                            <span className="text-xs font-bold w-4 text-center">{item.quantity}</span>
+                            <button
+                              type="button"
+                              onClick={() => handleUpdateDirectQty(item.menuItemId, 1)}
+                              className="w-5 h-5 rounded bg-slate-200 hover:bg-slate-300 text-slate-700 font-bold flex items-center justify-center text-xs cursor-pointer"
+                            >
+                              +
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {/* Modal Footer Settle Buttons */}
+            <div className="p-4 bg-slate-50 border-t border-slate-100 flex flex-col sm:flex-row items-center justify-between gap-3">
+              <div className="text-left w-full sm:w-auto">
+                <span className="text-[10px] uppercase font-bold text-slate-500 block">Total Due (GST 5%)</span>
+                <span className="text-lg font-black text-emerald-900">{formatINR(directTotal)}</span>
+              </div>
+              <div className="flex items-center gap-2 w-full sm:w-auto">
+                <button
+                  type="button"
+                  disabled={directItems.length === 0}
+                  onClick={() => handleCreateAndSettleDirect('Cash')}
+                  className="flex-1 sm:flex-initial px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer shadow-sm"
+                >
+                  <Banknote className="w-4 h-4" />
+                  Cash Settle
+                </button>
+                <button
+                  type="button"
+                  disabled={directItems.length === 0}
+                  onClick={() => handleCreateAndSettleDirect('UPI')}
+                  className="flex-1 sm:flex-initial px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-500 disabled:opacity-50 text-white font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer shadow-sm"
+                >
+                  <QrCode className="w-4 h-4" />
+                  UPI Settle
+                </button>
               </div>
             </div>
           </div>

@@ -16,13 +16,20 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({ bill, isOpen, onClos
 
   if (!isOpen) return null;
 
-  // Retrieve all orders associated with this bill
-  const billOrders = orders.filter((o) => bill.orderIds.includes(o.id));
+  // Retrieve all orders associated with this bill and party
+  const billOrders = orders.filter((o) => {
+    if (bill.orderIds && bill.orderIds.length > 0) {
+      if (bill.orderIds.includes(o.id)) return true;
+    }
+    if (o.billId === bill.id) return true;
+    if (bill.partyId && o.partyId === bill.partyId && o.tableId === bill.tableId) return true;
+    return false;
+  });
 
   // Aggregate items across all rounds for this table
   const aggregatedItemsMap = new Map<string, { name: string; quantity: number; price: number; total: number }>();
   billOrders.forEach((ord) => {
-    ord.items.forEach((item) => {
+    (ord.items || []).forEach((item) => {
       const key = `${item.name}-${item.price}`;
       const existing = aggregatedItemsMap.get(key);
       if (existing) {
@@ -68,6 +75,15 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({ bill, isOpen, onClos
           <div id="printable-receipt" className="font-mono text-xs leading-relaxed text-slate-900">
             {/* Restaurant Details */}
             <div className="text-center pb-3 border-b border-dashed border-slate-300">
+              {settings.logoUrl && (
+                <div className="flex justify-center mb-1.5">
+                  <img
+                    src={settings.logoUrl}
+                    alt="Logo"
+                    className="h-10 w-auto max-w-[140px] object-contain"
+                  />
+                </div>
+              )}
               <h2 className="text-base font-bold uppercase tracking-wider text-slate-900">
                 {settings.restaurantName}
               </h2>

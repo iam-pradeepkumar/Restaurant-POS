@@ -6,7 +6,7 @@ import { User, Lock, Eye, EyeOff, Sparkles, Sprout, ArrowRight, ShieldCheck } fr
 import { Button } from '../../components/common/Button';
 
 export const LoginView: React.FC = () => {
-  const { login, staff } = useRestaurant();
+  const { login, staff, settings } = useRestaurant();
   const navigate = useNavigate();
 
   const [employeeId, setEmployeeId] = useState('EMP-101');
@@ -39,12 +39,16 @@ export const LoginView: React.FC = () => {
       <div className="w-full max-w-sm mx-auto">
         {/* Restaurant Header */}
         <div className="flex flex-col items-center mb-6 text-center">
-          <div className="w-16 h-16 rounded-2xl bg-emerald-50 border border-emerald-200/80 flex items-center justify-center text-emerald-600 shadow-sm shadow-emerald-500/10 mb-3">
-            <Sprout className="w-9 h-9 text-emerald-600" />
+          <div className="w-16 h-16 rounded-2xl bg-emerald-50 border border-emerald-200/80 flex items-center justify-center text-emerald-600 shadow-sm shadow-emerald-500/10 mb-3 overflow-hidden">
+            {settings.logoUrl ? (
+              <img src={settings.logoUrl} alt="Logo" className="w-full h-full object-cover" />
+            ) : (
+              <Sprout className="w-9 h-9 text-emerald-600" />
+            )}
           </div>
-          <h1 className="text-2xl font-bold tracking-tight text-slate-900">Green Leaf Restaurant</h1>
+          <h1 className="text-2xl font-bold tracking-tight text-slate-900">{settings.restaurantName}</h1>
           <p className="text-xs font-medium text-emerald-700 mt-0.5 tracking-wide">
-            Good Food • Happy People
+            {settings.tagline || 'Good Food • Happy People'}
           </p>
         </div>
 

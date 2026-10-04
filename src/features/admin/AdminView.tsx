@@ -58,6 +58,7 @@ import {
   Cell,
 } from 'recharts';
 import { formatINR, formatDate, formatTime, formatTimeFromIso } from '../../lib/formatters';
+import { processImageUpload } from '../../lib/imageUtils';
 import { Badge } from '../../components/common/Badge';
 import { Button } from '../../components/common/Button';
 import { StatCard } from '../../components/common/StatCard';
@@ -125,6 +126,8 @@ export const AdminView: React.FC = () => {
     seatGuests,
     freeTable,
     addToast,
+    firestoreStatus,
+    isCloudConnected,
   } = useRestaurant();
 
   const [activeTab, setActiveTab] = useState<AdminTab>('dashboard');
@@ -400,9 +403,9 @@ export const AdminView: React.FC = () => {
     const paidBillsList = bills.filter((b) => b.status === 'Paid');
     const csvHeader = 'Bill ID,Table,Customer Name,Customer Phone,Items Ordered,Subtotal,Discount,Tax (GST),Total Amount,Payment Mode,Cashier,Date & Time\n';
     const csvRows = (paidBillsList.length > 0 ? paidBillsList : bills).map((b) => {
-      const bOrders = orders.filter((o) => b.orderIds.includes(o.id));
+      const bOrders = orders.filter((o) => (b.orderIds || []).includes(o.id) || o.billId === b.id);
       const itemsSummary = bOrders
-        .flatMap((o) => o.items.map((i) => `${i.quantity}x ${i.name}`))
+        .flatMap((o) => (o.items || []).map((i) => `${i.quantity}x ${i.name}`))
         .join('; ');
       return `"${b.id}","${b.tableName}","${b.customerName || 'Guest'}","${b.customerPhone || ''}","${itemsSummary || 'Dine-in'}",${b.subtotal},${b.discountAmount},${b.taxAmount},${b.total},"${b.paymentMode || 'Cash'}","${b.cashierName || 'Cashier'}","${b.paidAt || new Date().toISOString()}"`;
     });
@@ -540,14 +543,18 @@ export const AdminView: React.FC = () => {
         <div>
           {/* Logo & Brand */}
           <div className="flex items-center gap-3 px-2 py-3 mb-4">
-            <div className="w-10 h-10 rounded-2xl bg-emerald-50 border border-emerald-200 flex items-center justify-center text-emerald-600 shadow-2xs">
-              <Sprout className="w-6 h-6 text-emerald-600" />
+            <div className="w-10 h-10 rounded-2xl bg-emerald-50 border border-emerald-200 flex items-center justify-center text-emerald-600 shadow-2xs overflow-hidden shrink-0">
+              {settings.logoUrl ? (
+                <img src={settings.logoUrl} alt="Logo" className="w-full h-full object-cover" />
+              ) : (
+                <Sprout className="w-6 h-6 text-emerald-600" />
+              )}
             </div>
-            <div>
-              <h1 className="text-sm font-bold text-slate-900 leading-tight">
+            <div className="min-w-0">
+              <h1 className="text-sm font-bold text-slate-900 leading-tight truncate">
                 {settings.restaurantName}
               </h1>
-              <p className="text-[11px] font-medium text-emerald-600">{settings.tagline}</p>
+              <p className="text-[11px] font-medium text-emerald-600 truncate">{settings.tagline}</p>
             </div>
           </div>
 
@@ -673,7 +680,7 @@ export const AdminView: React.FC = () => {
             </div>
           </div>
 
-          <div className="flex items-center gap-4">
+          <div className="flex items-center gap-3">
             {/* Live Clock */}
             <div className="hidden sm:block text-right pr-2">
               <p className="text-xs text-slate-500 font-medium">{formatDate(currentTime)}</p>
@@ -1750,10 +1757,23 @@ export const AdminView: React.FC = () => {
                           </div>
 
                           {isActive && (
-                            <p className="text-xs text-emerald-800 font-semibold mb-2">
-                              Currently Seated: {t.currentGuests || 2} Guests
-                              {t.customerName && ` (${t.customerName})`}
-                            </p>
+                            <div className="mb-2">
+                              <p className="text-xs text-emerald-800 font-semibold">
+                                Currently Seated: {t.currentGuests || 2} of {t.maxCapacity || t.capacity || 4} Guests
+                              </p>
+                              {t.parties && t.parties.length > 0 ? (
+                                <div className="flex flex-wrap gap-1 mt-1">
+                                  {t.parties.map((p) => (
+                                    <span
+                                      key={p.id}
+                                      className="text-[10px] font-bold bg-white text-emerald-900 px-2 py-0.5 rounded-md border border-emerald-200"
+                                    >
+                                      P{p.partyNumber}: {p.customerName || p.partyName} ({p.guests}p)
+                                    </span>
+                                  ))}
+                                </div>
+                              ) : null}
+                            </div>
                           )}
                           {isPending && (
                             <p className="text-xs text-amber-800 font-semibold mb-2">
@@ -1790,19 +1810,38 @@ export const AdminView: React.FC = () => {
                           </div>
 
                           {t.status !== 'Empty' ? (
-                            <button
-                              onClick={() => {
-                                freeTable(t.id);
-                                addToast({
-                                  title: `${t.name} Cleared`,
-                                  message: 'Table status set to Empty.',
-                                  type: 'info',
-                                });
-                              }}
-                              className="text-xs text-slate-500 hover:text-slate-800 font-semibold underline cursor-pointer"
-                            >
-                              Clear
-                            </button>
+                            <div className="flex items-center gap-2">
+                              {(t.maxCapacity || t.capacity || 4) > (t.currentGuests || 0) && (
+                                <button
+                                  onClick={() => {
+                                    const rem = (t.maxCapacity || t.capacity || 4) - (t.currentGuests || 0);
+                                    seatGuests(t.id, Math.min(2, rem), undefined, undefined, true);
+                                    addToast({
+                                      title: `${t.name} • Table Shared`,
+                                      message: `New customer group allocated with separate bill (${Math.min(2, rem)} guests).`,
+                                      type: 'success',
+                                    });
+                                  }}
+                                  className="text-xs text-emerald-600 hover:text-emerald-700 font-bold cursor-pointer"
+                                  title="Allocate new customers with separate bill"
+                                >
+                                  + Share Table
+                                </button>
+                              )}
+                              <button
+                                onClick={() => {
+                                  freeTable(t.id);
+                                  addToast({
+                                    title: `${t.name} Cleared`,
+                                    message: 'Table status set to Empty.',
+                                    type: 'info',
+                                  });
+                                }}
+                                className="text-xs text-slate-500 hover:text-slate-800 font-semibold underline cursor-pointer"
+                              >
+                                Clear
+                              </button>
+                            </div>
                           ) : (
                             <button
                               onClick={() => {
@@ -2478,7 +2517,7 @@ export const AdminView: React.FC = () => {
                               // Find corresponding bill and order
                               const matchedBill = bills.find((b) => b.id === pmt.billId);
                               const matchedOrder = orders.find((o) =>
-                                matchedBill ? matchedBill.orderIds.includes(o.id) : o.tableName === pmt.tableName
+                                matchedBill ? ((matchedBill.orderIds || []).includes(o.id) || o.billId === matchedBill.id) : o.tableName === pmt.tableName
                               );
 
                               return (
@@ -2706,47 +2745,297 @@ export const AdminView: React.FC = () => {
 
           {/* ================= TAB 8: SETTINGS ================= */}
           {activeTab === 'settings' && (
-            <div className="max-w-2xl bg-white p-6 rounded-2xl border border-slate-200/90 shadow-xs space-y-6 animate-in fade-in duration-200">
-              <div>
-                <h3 className="text-base font-bold text-slate-900">Restaurant Settings</h3>
-                <p className="text-xs text-slate-500">Branding, tax rules, and POS preferences</p>
-              </div>
-
-              <div className="space-y-4">
+            <div className="max-w-3xl space-y-6 animate-in fade-in duration-200">
+              {/* Card 1: Restaurant Branding & Logo */}
+              <div className="bg-white p-6 rounded-2xl border border-slate-200/90 shadow-xs space-y-5">
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    Restaurant Name
-                  </label>
-                  <input
-                    type="text"
-                    value={settings.restaurantName}
-                    onChange={(e) => updateSettings({ restaurantName: e.target.value })}
-                    className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-900 font-semibold"
-                  />
+                  <h3 className="text-base font-bold text-slate-900 flex items-center gap-2">
+                    <Sprout className="w-5 h-5 text-emerald-600" />
+                    Restaurant Branding & Logo
+                  </h3>
+                  <p className="text-xs text-slate-500">
+                    Upload your custom restaurant logo and update your restaurant name, tagline, and contact information.
+                  </p>
                 </div>
 
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    Tagline
-                  </label>
-                  <input
-                    type="text"
-                    value={settings.tagline}
-                    onChange={(e) => updateSettings({ tagline: e.target.value })}
-                    className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-900"
-                  />
+                {/* Logo Uploader & Live Preview */}
+                <div className="p-4 bg-slate-50 rounded-2xl border border-slate-200 flex flex-col sm:flex-row items-center gap-5">
+                  <div className="w-24 h-24 rounded-2xl bg-white border-2 border-dashed border-slate-300 flex items-center justify-center overflow-hidden shadow-xs shrink-0">
+                    {settings.logoUrl ? (
+                      <img
+                        src={settings.logoUrl}
+                        alt="Restaurant Logo"
+                        className="w-full h-full object-cover"
+                      />
+                    ) : (
+                      <Sprout className="w-12 h-12 text-emerald-500" />
+                    )}
+                  </div>
+
+                  <div className="flex-1 space-y-2 text-center sm:text-left">
+                    <div>
+                      <h4 className="text-xs font-bold text-slate-900">Restaurant Logo (Upload Only)</h4>
+                      <p className="text-[11px] text-slate-500">
+                        Upload your PNG, JPG, or SVG image file. It will be optimized and updated across all dashboards and receipts.
+                      </p>
+                    </div>
+
+                    <div className="flex flex-wrap items-center justify-center sm:justify-start gap-2">
+                      <label className="px-4 py-2 bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold rounded-xl cursor-pointer shadow-xs transition-colors flex items-center gap-2">
+                        <Upload className="w-4 h-4" />
+                        <span>Upload Logo</span>
+                        <input
+                          type="file"
+                          accept="image/*"
+                          className="hidden"
+                          onChange={async (e) => {
+                            const file = e.target.files?.[0];
+                            if (file) {
+                              try {
+                                const dataUrl = await processImageUpload(file, 400, 400, 0.88);
+                                updateSettings({ logoUrl: dataUrl });
+                                addToast({
+                                  title: 'Logo Updated',
+                                  message: 'New restaurant logo uploaded and saved.',
+                                  type: 'success',
+                                });
+                              } catch {
+                                addToast({
+                                  title: 'Upload Failed',
+                                  message: 'Could not process the selected logo image.',
+                                  type: 'error',
+                                });
+                              }
+                            }
+                          }}
+                        />
+                      </label>
+
+                      {settings.logoUrl && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            updateSettings({ logoUrl: '' });
+                            addToast({
+                              title: 'Logo Removed',
+                              message: 'Restored default Green Leaf logo.',
+                              type: 'info',
+                            });
+                          }}
+                          className="px-3.5 py-2 border border-slate-200 bg-white hover:bg-slate-100 text-slate-700 text-xs font-bold rounded-xl cursor-pointer transition-colors"
+                        >
+                          Remove Logo
+                        </button>
+                      )}
+                    </div>
+                  </div>
                 </div>
 
-                <div className="grid grid-cols-2 gap-4">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div>
                     <label className="block text-xs font-semibold text-slate-700 mb-1">
-                      GSTIN Placeholder
+                      Restaurant Name
+                    </label>
+                    <input
+                      type="text"
+                      value={settings.restaurantName}
+                      onChange={(e) => updateSettings({ restaurantName: e.target.value })}
+                      className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-900 font-semibold"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">
+                      Tagline / Slogan
+                    </label>
+                    <input
+                      type="text"
+                      value={settings.tagline}
+                      onChange={(e) => updateSettings({ tagline: e.target.value })}
+                      className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-900"
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">
+                      Contact Phone
+                    </label>
+                    <input
+                      type="text"
+                      value={settings.phone}
+                      onChange={(e) => updateSettings({ phone: e.target.value })}
+                      placeholder="+91 98765 43210"
+                      className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-900"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">
+                      Address / Location
+                    </label>
+                    <input
+                      type="text"
+                      value={settings.address}
+                      onChange={(e) => updateSettings({ address: e.target.value })}
+                      placeholder="123 Food Street, Bengaluru"
+                      className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-900"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              {/* Card 2: UPI Payment & Custom QR Code */}
+              <div className="bg-white p-6 rounded-2xl border border-slate-200/90 shadow-xs space-y-5">
+                <div>
+                  <h3 className="text-base font-bold text-slate-900 flex items-center gap-2">
+                    <QrCode className="w-5 h-5 text-blue-600" />
+                    UPI Payments & Custom QR Code
+                  </h3>
+                  <p className="text-xs text-slate-500">
+                    Upload your custom UPI QR code image (Google Pay, PhonePe, Paytm, Bank QR) displayed to customers during checkout.
+                  </p>
+                </div>
+
+                {/* QR Image Uploader & Live Preview */}
+                <div className="p-4 bg-slate-50 rounded-2xl border border-slate-200 flex flex-col sm:flex-row items-center gap-5">
+                  <div className="w-32 h-32 rounded-2xl bg-white border-2 border-dashed border-slate-300 flex items-center justify-center p-2 shadow-xs shrink-0 overflow-hidden">
+                    <img
+                      src={
+                        settings.upiQrImage ||
+                        `https://api.qrserver.com/v1/create-qr-code/?size=180x180&data=${encodeURIComponent(
+                          `upi://pay?pa=${settings.upiId || 'greenleaf@upi'}&pn=${encodeURIComponent(
+                            settings.upiName || settings.restaurantName
+                          )}&cu=INR`
+                        )}`
+                      }
+                      alt="UPI QR Preview"
+                      className="w-full h-full object-contain rounded-lg"
+                    />
+                  </div>
+
+                  <div className="flex-1 space-y-2 text-center sm:text-left">
+                    <div>
+                      <div className="flex items-center justify-center sm:justify-start gap-2">
+                        <h4 className="text-xs font-bold text-slate-900">Custom UPI QR Code (Upload Only)</h4>
+                        {settings.upiQrImage ? (
+                          <span className="text-[10px] font-bold px-2 py-0.5 bg-emerald-100 text-emerald-800 rounded-full">
+                            Custom Upload Active
+                          </span>
+                        ) : (
+                          <span className="text-[10px] font-bold px-2 py-0.5 bg-blue-100 text-blue-800 rounded-full">
+                            Auto Dynamic QR
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-[11px] text-slate-500 mt-0.5">
+                        Upload your Google Pay, PhonePe, Paytm, BharatPe, or Bank QR Code image.
+                      </p>
+                    </div>
+
+                    <div className="flex flex-wrap items-center justify-center sm:justify-start gap-2">
+                      <label className="px-4 py-2 bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold rounded-xl cursor-pointer shadow-xs transition-colors flex items-center gap-2">
+                        <Upload className="w-4 h-4" />
+                        <span>Upload QR Code</span>
+                        <input
+                          type="file"
+                          accept="image/*"
+                          className="hidden"
+                          onChange={async (e) => {
+                            const file = e.target.files?.[0];
+                            if (file) {
+                              try {
+                                const dataUrl = await processImageUpload(file, 500, 500, 0.92);
+                                updateSettings({ upiQrImage: dataUrl });
+                                addToast({
+                                  title: 'UPI QR Code Updated',
+                                  message: 'Custom UPI QR image uploaded and saved.',
+                                  type: 'success',
+                                });
+                              } catch {
+                                addToast({
+                                  title: 'Upload Failed',
+                                  message: 'Could not process the selected QR image.',
+                                  type: 'error',
+                                });
+                              }
+                            }
+                          }}
+                        />
+                      </label>
+
+                      {settings.upiQrImage && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            updateSettings({ upiQrImage: '' });
+                            addToast({
+                              title: 'QR Reverted',
+                              message: 'Switched back to auto-generated dynamic UPI QR.',
+                              type: 'info',
+                            });
+                          }}
+                          className="px-3.5 py-2 border border-slate-200 bg-white hover:bg-slate-100 text-slate-700 text-xs font-bold rounded-xl cursor-pointer transition-colors"
+                        >
+                          Use Dynamic QR
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">
+                      UPI VPA ID
+                    </label>
+                    <input
+                      type="text"
+                      value={settings.upiId}
+                      onChange={(e) => updateSettings({ upiId: e.target.value })}
+                      placeholder="e.g. restaurant@okaxis"
+                      className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-900 font-mono font-bold"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">
+                      UPI Payee Name
+                    </label>
+                    <input
+                      type="text"
+                      value={settings.upiName}
+                      onChange={(e) => updateSettings({ upiName: e.target.value })}
+                      placeholder="e.g. Green Leaf Restaurant"
+                      className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-900"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              {/* Card 3: Taxation & Receipt Settings */}
+              <div className="bg-white p-6 rounded-2xl border border-slate-200/90 shadow-xs space-y-4">
+                <div>
+                  <h3 className="text-base font-bold text-slate-900 flex items-center gap-2">
+                    <Receipt className="w-5 h-5 text-purple-600" />
+                    Taxation & Receipt Settings
+                  </h3>
+                  <p className="text-xs text-slate-500">
+                    Configure GSTIN, tax percent, and customer receipt footer text.
+                  </p>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">
+                      GSTIN Number
                     </label>
                     <input
                       type="text"
                       value={settings.gstin}
                       onChange={(e) => updateSettings({ gstin: e.target.value })}
-                      className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-900"
+                      className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-900 font-mono"
                     />
                   </div>
 
@@ -2765,18 +3054,6 @@ export const AdminView: React.FC = () => {
 
                 <div>
                   <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    UPI VPA Address
-                  </label>
-                  <input
-                    type="text"
-                    value={settings.upiId}
-                    onChange={(e) => updateSettings({ upiId: e.target.value })}
-                    className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-900"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
                     Thermal Receipt Footer Text
                   </label>
                   <textarea
@@ -2785,51 +3062,6 @@ export const AdminView: React.FC = () => {
                     onChange={(e) => updateSettings({ receiptFooter: e.target.value })}
                     className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-900"
                   />
-                </div>
-              </div>
-
-              {/* Data Management Actions */}
-              <div className="pt-6 border-t border-slate-200 space-y-3">
-                <h4 className="text-xs font-bold text-slate-800 uppercase tracking-wider">
-                  Menu & Stock Data Management
-                </h4>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div className="bg-slate-50 border border-slate-200 p-3.5 rounded-xl flex items-center justify-between">
-                    <div>
-                      <p className="text-xs font-bold text-slate-900">Starter Menu</p>
-                      <p className="text-[11px] text-slate-500">9 authentic Indian dishes</p>
-                    </div>
-                    <Button variant="outline" size="sm" onClick={loadStarterMenu} leftIcon={<Sparkle className="w-3.5 h-3.5" />}>
-                      Load
-                    </Button>
-                  </div>
-
-                  <div className="bg-slate-50 border border-slate-200 p-3.5 rounded-xl flex items-center justify-between">
-                    <div>
-                      <p className="text-xs font-bold text-slate-900">Starter Stock</p>
-                      <p className="text-[11px] text-slate-500">5 kitchen ingredients</p>
-                    </div>
-                    <Button variant="outline" size="sm" onClick={loadStarterStock} leftIcon={<Sparkle className="w-3.5 h-3.5" />}>
-                      Load
-                    </Button>
-                  </div>
-                </div>
-
-                <div className="bg-rose-50 border border-rose-200 p-4 rounded-2xl flex items-center justify-between mt-3">
-                  <div>
-                    <h4 className="text-xs font-bold text-rose-950">Reset to Clean Slate</h4>
-                    <p className="text-[11px] text-rose-700 mt-0.5">
-                      Clears all orders, bills, tables, and stock for a fresh start.
-                    </p>
-                  </div>
-                  <Button
-                    variant="danger"
-                    size="sm"
-                    onClick={() => setShowResetConfirmModal(true)}
-                  >
-                    Clear All
-                  </Button>
                 </div>
               </div>
             </div>
@@ -3508,8 +3740,8 @@ export const AdminView: React.FC = () => {
 
       {/* ================= MODAL: VIEW ITEMISED BILL DETAILS ================= */}
       {viewingBill && (() => {
-        const billOrders = orders.filter((o) => viewingBill.orderIds.includes(o.id));
-        const allBillItems = billOrders.flatMap((o) => o.items);
+        const billOrders = orders.filter((o) => (viewingBill.orderIds || []).includes(o.id) || o.billId === viewingBill.id);
+        const allBillItems = billOrders.flatMap((o) => o.items || []);
 
         return (
           <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs animate-in fade-in">

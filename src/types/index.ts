@@ -15,6 +15,18 @@ export type TableStatus = 'Empty' | 'Active' | 'Pending'; // 'Pending' means Cus
 
 export type TableShape = 'rectangle' | 'square' | 'round' | 'long' | 'booth';
 
+export interface TableParty {
+  id: string;
+  partyNumber: number;
+  partyName: string;
+  guests: number;
+  customerName?: string;
+  customerPhone?: string;
+  billId: string;
+  status: 'Active' | 'Pending';
+  seatedAt: string;
+}
+
 export interface Table {
   id: string;
   number: number;
@@ -26,6 +38,7 @@ export interface Table {
   currentGuests: number;
   status: TableStatus;
   currentBillId?: string;
+  parties?: TableParty[];
   assignedWaiterId?: string;
   customerName?: string;
   customerPhone?: string;
@@ -77,6 +90,8 @@ export interface Order {
   billId: string;
   tableId: string;
   tableName: string;
+  partyId?: string;
+  partyName?: string;
   customerName?: string;
   customerPhone?: string;
   items: OrderItem[];
@@ -93,6 +108,8 @@ export interface Bill {
   id: string;
   tableId: string;
   tableName: string;
+  partyId?: string;
+  partyName?: string;
   customerName?: string;
   customerPhone?: string;
   orderIds: string[];
@@ -200,4 +217,6 @@ export interface RestaurantSettings {
   receiptFooter: string;
   autoDeductStock: boolean;
   soundAlerts: boolean;
+  logoUrl?: string;
+  upiQrImage?: string;
 }
