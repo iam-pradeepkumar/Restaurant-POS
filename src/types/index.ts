@@ -9,6 +9,8 @@ export interface User {
   avatar?: string;
   phone?: string;
   active: boolean;
+  authorized?: boolean; // Daily shift authorization granted by Admin
+  authorizedAt?: string;
 }
 
 export type TableStatus = 'Empty' | 'Active' | 'Pending'; // 'Pending' means Customer Finished / Bill Pending
@@ -73,15 +75,18 @@ export interface CartItem {
   variant?: string;
 }
 
-export type OrderStatus = 'Pending' | 'Preparing' | 'Ready' | 'Delivered';
+export type OrderStatus = 'Pending' | 'Preparing' | 'Ready' | 'Delivered' | 'Cancelled';
 
 export interface OrderItem {
+  id?: string;
   menuItemId: string;
   name: string;
   price: number;
   quantity: number;
   image?: string;
   variant?: string;
+  status?: OrderStatus; // Per-item readiness: 'Pending' | 'Preparing' | 'Ready' | 'Delivered'
+  readyAt?: string;
 }
 
 export interface Order {
@@ -102,7 +107,7 @@ export interface Order {
   updatedAt: string;
 }
 
-export type PaymentMode = 'Cash' | 'UPI' | 'Card';
+export type PaymentMode = 'Cash' | 'UPI' | 'Cash & UPI' | 'Split' | 'Card';
 
 export interface Bill {
   id: string;
@@ -117,10 +122,14 @@ export interface Bill {
   discountType: 'flat' | 'percentage';
   discountValue: number;
   discountAmount: number;
+  discountAuthorizedBy?: string; // Name of Admin/Owner who authorized the discount
+  discountReason?: string;
   taxPercent: number;
   taxAmount: number;
   total: number;
   paymentMode?: PaymentMode;
+  splitCashAmount?: number;
+  splitUpiAmount?: number;
   status: 'Open' | 'Paid';
   paidAt?: string;
   cashierName?: string;
@@ -154,8 +163,37 @@ export interface Payment {
   cashReceived?: number;
   cashChange?: number;
   upiTxnId?: string;
+  splitCashAmount?: number;
+  splitUpiAmount?: number;
+  discountAmount?: number;
+  discountAuthorizedBy?: string;
+  discountReason?: string;
   timestamp: string;
   cashierName: string;
+}
+
+export interface CancelledItem {
+  menuItemId: string;
+  name: string;
+  quantity: number;
+  price: number;
+  variant?: string;
+}
+
+export interface OrderCancellation {
+  id: string;
+  orderId: string;
+  orderNumber: number;
+  billId?: string;
+  tableId: string;
+  tableName: string;
+  cancelledBy: string; // Cashier who cancelled
+  cancelledAt: string; // ISO timestamp
+  reason: string;
+  notes?: string;
+  items: CancelledItem[];
+  totalAmount: number;
+  type: 'full_order' | 'specific_items';
 }
 
 export interface Expense {
@@ -168,6 +206,27 @@ export interface Expense {
   recordedBy: string;
   notes?: string;
   stockItemId?: string;
+}
+
+export type ConsumptionReason =
+  | 'Kitchen Cooking'
+  | 'Prep & Wastage'
+  | 'Spoilage / Expired'
+  | 'Staff Meal'
+  | 'Customer Tasting'
+  | 'Inventory Audit'
+  | 'Other';
+
+export interface StockConsumption {
+  id: string;
+  stockItemId: string;
+  stockItemName: string;
+  quantityUsed: number;
+  unit: string;
+  reason: ConsumptionReason;
+  notes?: string;
+  timestamp: string;
+  recordedBy: string;
 }
 
 export interface RestockRecord {
@@ -188,6 +247,8 @@ export interface ActivityLog {
   type:
     | 'order_received'
     | 'order_status'
+    | 'order_cancelled'
+    | 'discount_applied'
     | 'stock_updated'
     | 'stock_restocked'
     | 'stock_used'
@@ -219,4 +280,5 @@ export interface RestaurantSettings {
   soundAlerts: boolean;
   logoUrl?: string;
   upiQrImage?: string;
+  discountAuthorizers?: string[];
 }

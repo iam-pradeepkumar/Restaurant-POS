@@ -21,6 +21,7 @@ import {
   Check,
   CreditCard,
   UserPlus,
+  Flame,
 } from 'lucide-react';
 import { Button } from '../../components/common/Button';
 import { Badge } from '../../components/common/Badge';
@@ -50,6 +51,7 @@ export const WaiterView: React.FC = () => {
     seatGuests,
     sendOrderToKitchen,
     updateOrderStatus,
+    updateOrderItemStatus,
     markCustomerFinished,
     loadStarterMenu,
     addToast,
@@ -159,8 +161,14 @@ export const WaiterView: React.FC = () => {
       )
     : [];
 
-  // Ready orders waiting for waiter delivery
+  // Ready orders & individual ready dishes waiting for waiter delivery
   const readyOrdersCount = orders.filter((o) => o.status === 'Ready').length;
+  const readyDishesCount = orders
+    .filter((o) => o.status !== 'Delivered')
+    .reduce(
+      (sum, o) => sum + (o.items || []).filter((i) => i.status === 'Ready').length,
+      0
+    );
 
   // Capacity calculation for seating modal
   const maxTableSeats = seatingTable ? (seatingTable.maxCapacity || seatingTable.capacity || 4) : 4;
@@ -332,6 +340,31 @@ export const WaiterView: React.FC = () => {
 
       {/* Main Screen Content */}
       <main className="flex-1 p-3 sm:p-4">
+        {/* Real-time Kitchen Ready Pickup Alert Banner */}
+        {readyDishesCount > 0 && navTab !== 'orders' && (
+          <div className="mb-3 p-3 bg-emerald-600 text-white rounded-2xl shadow-md flex items-center justify-between gap-3 animate-in slide-in-from-top-2 duration-150">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div className="w-8 h-8 rounded-xl bg-white/20 text-white flex items-center justify-center shrink-0">
+                <ChefHat className="w-4 h-4 animate-bounce" />
+              </div>
+              <div className="min-w-0">
+                <p className="text-xs font-black truncate">
+                  🔔 {readyDishesCount} {readyDishesCount === 1 ? 'Dish' : 'Dishes'} Ready for Pickup from Kitchen!
+                </p>
+                <p className="text-[10px] text-emerald-100 truncate">
+                  Chefs finished cooking dishes. Tap to pick up &amp; serve.
+                </p>
+              </div>
+            </div>
+            <button
+              onClick={() => setNavTab('orders')}
+              className="px-3 py-1.5 bg-white text-emerald-800 rounded-xl text-xs font-black hover:bg-emerald-50 transition-colors shadow-2xs shrink-0 cursor-pointer"
+            >
+              Pickup &amp; Serve →
+            </button>
+          </div>
+        )}
+
         {/* ================= VIEW 1: RESTAURANT TABLES (FLOOR PLAN) ================= */}
         {navTab === 'tables' && (
           <div className="space-y-3.5 animate-in fade-in duration-150">
@@ -604,7 +637,7 @@ export const WaiterView: React.FC = () => {
                     onClick={() => setNavTab('menu-picker')}
                     leftIcon={<Plus className="w-3.5 h-3.5" />}
                   >
-                    + Add Dishes
+                    Add Dishes
                   </Button>
                 </div>
 
@@ -778,33 +811,91 @@ export const WaiterView: React.FC = () => {
                             </span>
                           </div>
 
-                          {/* Items in this order round */}
-                          <div className="text-xs text-slate-700 space-y-0.5">
-                            {(ord.items || []).map((it, idx) => (
-                              <div key={idx} className="flex justify-between">
-                                <span>{it.quantity}x {it.name}</span>
-                                <span className="font-semibold text-slate-900">
-                                  {formatINR(it.price * it.quantity)}
-                                </span>
-                              </div>
-                            ))}
+                          {/* Items in this order round with per-item status & serve actions */}
+                          <div className="space-y-1.5 pt-1">
+                            {(ord.items || []).map((it, idx) => {
+                              const itStatus = it.status || ord.status;
+                              const isItReady = itStatus === 'Ready';
+                              const isItDelivered = itStatus === 'Delivered';
+                              const isItPreparing = itStatus === 'Preparing';
+
+                              return (
+                                <div
+                                  key={idx}
+                                  className={`p-2 rounded-xl border flex items-center justify-between gap-2 text-xs transition-all ${
+                                    isItReady
+                                      ? 'bg-emerald-100/80 border-emerald-300 ring-1 ring-emerald-300'
+                                      : isItDelivered
+                                      ? 'bg-slate-50/80 border-slate-200 opacity-60'
+                                      : 'bg-white border-slate-200'
+                                  }`}
+                                >
+                                  <div className="min-w-0">
+                                    <div className="flex items-center gap-1.5 font-bold text-slate-900">
+                                      <span className="w-5 h-5 rounded-md bg-slate-100 text-slate-800 text-[10px] flex items-center justify-center font-black">
+                                        {it.quantity}×
+                                      </span>
+                                      <span className="truncate">{it.name}</span>
+                                    </div>
+                                    <span className="text-[10px] text-slate-500 font-medium">
+                                      {isItReady
+                                        ? '🔔 Ready for pickup in kitchen'
+                                        : isItPreparing
+                                        ? '🔥 Cooking in kitchen'
+                                        : isItDelivered
+                                        ? '✓ Served to customer'
+                                        : '⏳ Queued'}
+                                    </span>
+                                  </div>
+
+                                  <div className="flex items-center gap-1.5 shrink-0">
+                                    {isItReady && (
+                                      <button
+                                        onClick={() => {
+                                          updateOrderItemStatus(ord.id, idx, 'Delivered');
+                                          addToast({
+                                            title: `Dish Delivered`,
+                                            message: `${it.name} served to ${ord.tableName}.`,
+                                            type: 'success',
+                                          });
+                                        }}
+                                        className="px-2.5 py-1 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg font-black text-[11px] shadow-xs flex items-center gap-1 cursor-pointer transition-all active:scale-95"
+                                      >
+                                        <Check className="w-3 h-3" />
+                                        <span>Serve</span>
+                                      </button>
+                                    )}
+                                    {isItDelivered && (
+                                      <span className="text-[10px] font-bold text-slate-500 px-2 py-0.5 rounded-full bg-slate-100">
+                                        Served
+                                      </span>
+                                    )}
+                                    {!isItReady && !isItDelivered && (
+                                      <span className="text-[10px] font-bold text-slate-400">
+                                        {formatINR(it.price * it.quantity)}
+                                      </span>
+                                    )}
+                                  </div>
+                                </div>
+                              );
+                            })}
                           </div>
 
-                          {/* Deliver action if kitchen marked ready */}
+                          {/* Deliver all action if kitchen marked whole order ready */}
                           {isReady && (
                             <button
                               onClick={() => {
                                 updateOrderStatus(ord.id, 'Delivered');
                                 addToast({
                                   title: `Order #${ord.orderNumber} Delivered`,
-                                  message: `Served dishes to ${ord.tableName}.`,
+                                  message: `Served all dishes to ${ord.tableName}.`,
                                   type: 'success',
                                 });
                               }}
                               className="w-full py-2 bg-emerald-600 hover:bg-emerald-500 text-white font-black text-xs rounded-xl shadow-xs flex items-center justify-center gap-1.5 cursor-pointer"
                             >
                               <CheckCircle className="w-4 h-4" />
-                              <span>Confirm Delivered to Table</span>
+                              <span>Confirm Entire Order Delivered to Table</span>
                             </button>
                           )}
                         </div>
@@ -836,7 +927,7 @@ export const WaiterView: React.FC = () => {
                     className="py-2.5 px-3 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
                   >
                     <Plus className="w-4 h-4 text-emerald-600" />
-                    <span>+ Order More Dishes (Round 2)</span>
+                    <span>Order More Dishes (Round 2)</span>
                   </button>
 
                   <button
@@ -1064,29 +1155,104 @@ export const WaiterView: React.FC = () => {
                         </Badge>
                       </div>
 
-                      <div className="divide-y divide-slate-100 text-xs">
-                        {(ord.items || []).map((it, idx) => (
-                          <div key={idx} className="py-1 flex justify-between text-slate-700">
-                            <span>{it.quantity}x {it.name}</span>
-                            <span className="font-semibold text-slate-900">{formatINR(it.price * it.quantity)}</span>
-                          </div>
-                        ))}
+                      {/* Order Items with Per-Dish Ready Status & Quick Serve Actions */}
+                      <div className="space-y-1.5 pt-1">
+                        {(ord.items || []).map((it, idx) => {
+                          const itStatus = it.status || ord.status;
+                          const isItReady = itStatus === 'Ready';
+                          const isItDelivered = itStatus === 'Delivered';
+                          const isItPreparing = itStatus === 'Preparing';
+
+                          return (
+                            <div
+                              key={idx}
+                              className={`p-2.5 rounded-xl border flex items-center justify-between gap-2 text-xs transition-all ${
+                                isItReady
+                                  ? 'bg-emerald-50 border-emerald-300 ring-1 ring-emerald-300 shadow-2xs'
+                                  : isItDelivered
+                                  ? 'bg-slate-50 border-slate-200 opacity-60'
+                                  : 'bg-white border-slate-200'
+                              }`}
+                            >
+                              <div className="min-w-0">
+                                <div className="flex items-center gap-2">
+                                  <span className="w-5 h-5 rounded-md bg-slate-900 text-white font-black text-[10px] flex items-center justify-center shrink-0">
+                                    {it.quantity}×
+                                  </span>
+                                  <span className="font-bold text-slate-900 truncate">
+                                    {it.name}
+                                  </span>
+                                </div>
+                                <div className="flex items-center gap-1.5 mt-1">
+                                  {isItReady && (
+                                    <span className="text-[10px] font-black text-emerald-700 bg-emerald-100/90 px-2 py-0.5 rounded-md flex items-center gap-1 animate-pulse">
+                                      <CheckCircle className="w-3 h-3 text-emerald-600" />
+                                      Ready in kitchen!
+                                    </span>
+                                  )}
+                                  {isItPreparing && (
+                                    <span className="text-[10px] font-bold text-blue-700 bg-blue-50 px-2 py-0.5 rounded-md flex items-center gap-1 border border-blue-200">
+                                      <Flame className="w-3 h-3 text-blue-600" />
+                                      Cooking...
+                                    </span>
+                                  )}
+                                  {isItDelivered && (
+                                    <span className="text-[10px] font-semibold text-slate-500 bg-slate-100 px-2 py-0.5 rounded-md flex items-center gap-1">
+                                      <Check className="w-3 h-3 text-slate-500" />
+                                      Served
+                                    </span>
+                                  )}
+                                  {itStatus === 'Pending' && (
+                                    <span className="text-[10px] text-amber-700 font-semibold bg-amber-50 px-2 py-0.5 rounded-md border border-amber-200">
+                                      Queued
+                                    </span>
+                                  )}
+                                </div>
+                              </div>
+
+                              <div className="flex items-center gap-2 shrink-0">
+                                {isItReady && (
+                                  <button
+                                    onClick={() => {
+                                      updateOrderItemStatus(ord.id, idx, 'Delivered');
+                                      addToast({
+                                        title: `Dish Served to Table`,
+                                        message: `${it.name} (${it.quantity}x) served to ${ord.tableName}.`,
+                                        type: 'success',
+                                      });
+                                    }}
+                                    className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white font-black text-xs rounded-xl shadow-xs flex items-center gap-1 cursor-pointer transition-all active:scale-95"
+                                  >
+                                    <Check className="w-3.5 h-3.5" />
+                                    <span>Serve Dish</span>
+                                  </button>
+                                )}
+                                {!isItReady && !isItDelivered && (
+                                  <span className="text-xs font-bold text-slate-600">
+                                    {formatINR(it.price * it.quantity)}
+                                  </span>
+                                )}
+                              </div>
+                            </div>
+                          );
+                        })}
                       </div>
 
+                      {/* Batch Deliver Action for whole order */}
                       {isReady && (
                         <button
                           onClick={() => {
                             updateOrderStatus(ord.id, 'Delivered');
                             addToast({
                               title: `Order #${ord.orderNumber} Delivered`,
-                              message: `Served to ${ord.tableName}.`,
+                              message: `All dishes served to ${ord.tableName}.`,
                               type: 'success',
                             });
                           }}
-                          className="w-full py-2 bg-emerald-600 hover:bg-emerald-500 text-white font-black text-xs rounded-xl shadow-xs flex items-center justify-center gap-1.5 cursor-pointer"
+                          className="w-full py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white font-black text-xs rounded-xl shadow-xs flex items-center justify-center gap-1.5 cursor-pointer transition-all active:scale-98"
                         >
                           <CheckCircle className="w-4 h-4" />
-                          <span>Mark Served &amp; Delivered</span>
+                          <span>Mark Entire Order Served &amp; Delivered</span>
                         </button>
                       )}
                     </div>

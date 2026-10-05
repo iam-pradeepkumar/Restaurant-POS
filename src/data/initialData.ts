@@ -1,18 +1,25 @@
-import { Table, MenuItem, StockItem, User, RestaurantSettings, Order, Bill, ActivityLog, Payment } from '../types';
+import { Table, MenuItem, StockItem, User, RestaurantSettings, Order, Bill, ActivityLog, Payment, StockConsumption, OrderCancellation } from '../types';
 
 export const INITIAL_SETTINGS: RestaurantSettings = {
-  restaurantName: 'Green Leaf Restaurant',
+  restaurantName: 'Vaa Nanba Restaurant',
   tagline: 'Good Food • Happy People',
   address: '42, Park View Avenue, Connaught Place, New Delhi - 110001',
   phone: '+91 98765 43210',
   gstin: '07AAAAA0000A1Z5',
   gstPercent: 5,
   currency: '₹',
-  upiId: 'greenleaf@okaxis',
-  upiName: 'Green Leaf Restaurant',
+  upiId: 'vaananba@okaxis',
+  upiName: 'Vaa Nanba Restaurant',
   receiptFooter: 'Thank you for dining with us! Visit again for good food & happy moments.',
   autoDeductStock: true,
   soundAlerts: true,
+  discountAuthorizers: [
+    'Owner / Proprietor',
+    'General Manager',
+    'Restaurant Manager',
+    'Senior Admin',
+    'Partner',
+  ],
 };
 
 export const INITIAL_STAFF: User[] = [
@@ -25,6 +32,7 @@ export const INITIAL_STAFF: User[] = [
     avatar: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=150&q=80',
     phone: '+91 98111 22334',
     active: true,
+    authorized: true,
   },
   {
     id: 'user-waiter-2',
@@ -35,6 +43,7 @@ export const INITIAL_STAFF: User[] = [
     avatar: 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?auto=format&fit=crop&w=150&q=80',
     phone: '+91 98111 22335',
     active: true,
+    authorized: true,
   },
   {
     id: 'user-waiter-3',
@@ -45,6 +54,7 @@ export const INITIAL_STAFF: User[] = [
     avatar: 'https://images.unsplash.com/photo-1544005313-94ddf0286df2?auto=format&fit=crop&w=150&q=80',
     phone: '+91 98111 22336',
     active: true,
+    authorized: true,
   },
   {
     id: 'user-kitchen-1',
@@ -55,6 +65,7 @@ export const INITIAL_STAFF: User[] = [
     avatar: 'https://images.unsplash.com/photo-1577219491135-ce391730fb2c?auto=format&fit=crop&w=150&q=80',
     phone: '+91 98222 33445',
     active: true,
+    authorized: true,
   },
   {
     id: 'user-cashier-1',
@@ -65,6 +76,7 @@ export const INITIAL_STAFF: User[] = [
     avatar: 'https://images.unsplash.com/photo-1494790108377-be9c29b29330?auto=format&fit=crop&w=150&q=80',
     phone: '+91 98333 44556',
     active: true,
+    authorized: true,
   },
   {
     id: 'user-admin-1',
@@ -75,6 +87,7 @@ export const INITIAL_STAFF: User[] = [
     avatar: 'https://images.unsplash.com/photo-1580489944761-15a19d654956?auto=format&fit=crop&w=150&q=80',
     phone: '+91 98444 55667',
     active: true,
+    authorized: true,
   },
 ];
 
@@ -94,7 +107,7 @@ export const INITIAL_ACTIVITIES: ActivityLog[] = [
     id: 'act-init-1',
     type: 'staff_login',
     title: 'POS System Ready',
-    description: 'Green Leaf Restaurant POS initialized',
+    description: 'Vaa Nanba Restaurant POS initialized',
     timestamp: new Date().toISOString(),
     iconType: 'staff',
   },
@@ -294,3 +307,75 @@ export const STARTER_STOCK_ITEMS: StockItem[] = [
     lastUpdated: new Date().toISOString(),
   },
 ];
+
+export const INITIAL_CONSUMPTIONS: StockConsumption[] = [
+  {
+    id: 'cons-1',
+    stockItemId: 'stock-5',
+    stockItemName: 'Rice',
+    quantityUsed: 4,
+    unit: 'kg',
+    reason: 'Kitchen Cooking',
+    notes: 'Biryani and steamed rice lunch batch',
+    timestamp: new Date(Date.now() - 3600000 * 3).toISOString(),
+    recordedBy: 'Chef Suresh',
+  },
+  {
+    id: 'cons-2',
+    stockItemId: 'stock-4',
+    stockItemName: 'Paneer',
+    quantityUsed: 2.5,
+    unit: 'kg',
+    reason: 'Kitchen Cooking',
+    notes: 'Paneer Tikka and Butter Masala curries',
+    timestamp: new Date(Date.now() - 3600000 * 2).toISOString(),
+    recordedBy: 'Chef Suresh',
+  },
+  {
+    id: 'cons-3',
+    stockItemId: 'stock-1',
+    stockItemName: 'Tomato',
+    quantityUsed: 3,
+    unit: 'kg',
+    reason: 'Prep & Wastage',
+    notes: 'Gravy base sauce preparation',
+    timestamp: new Date(Date.now() - 3600000 * 1).toISOString(),
+    recordedBy: 'Chef Suresh',
+  },
+  {
+    id: 'cons-4',
+    stockItemId: 'stock-2',
+    stockItemName: 'Onion',
+    quantityUsed: 1,
+    unit: 'kg',
+    reason: 'Staff Meal',
+    notes: 'Afternoon staff lunch curry',
+    timestamp: new Date(Date.now() - 1800000).toISOString(),
+    recordedBy: 'Chef Suresh',
+  },
+];
+
+export const INITIAL_CANCELLATIONS: OrderCancellation[] = [
+  {
+    id: 'canc-1',
+    orderId: 'ord-sample-1',
+    orderNumber: 1008,
+    tableId: 'table-3',
+    tableName: 'Table 3',
+    cancelledBy: 'Riya (Cashier)',
+    cancelledAt: new Date(Date.now() - 3600000 * 5).toISOString(),
+    reason: 'Customer Changed Mind',
+    notes: 'Customer switched to Butter Naan instead of Garlic Naan',
+    items: [
+      {
+        menuItemId: 'm12',
+        name: 'Garlic Naan',
+        quantity: 2,
+        price: 60,
+      },
+    ],
+    totalAmount: 120,
+    type: 'specific_items',
+  },
+];
+

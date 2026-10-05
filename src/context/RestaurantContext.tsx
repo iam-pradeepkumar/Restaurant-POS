@@ -17,6 +17,9 @@ import {
   TableStatus,
   Expense,
   RestockRecord,
+  StockConsumption,
+  ConsumptionReason,
+  OrderCancellation,
 } from '../types';
 import {
   INITIAL_STAFF,
@@ -30,6 +33,8 @@ import {
   INITIAL_SETTINGS,
   STARTER_MENU_ITEMS,
   STARTER_STOCK_ITEMS,
+  INITIAL_CONSUMPTIONS,
+  INITIAL_CANCELLATIONS,
 } from '../data/initialData';
 import { soundService } from '../lib/sound';
 import {
@@ -106,15 +111,43 @@ interface RestaurantContextType {
     partyId?: string
   ) => Order | null;
   updateOrderStatus: (orderId: string, status: OrderStatus) => void;
-  payBill: (billId: string, paymentMode: PaymentMode, details?: { cashReceived?: number; cashChange?: number; upiTxnId?: string }) => Payment | null;
-  applyDiscount: (billId: string, type: 'flat' | 'percentage', value: number) => void;
+  updateOrderItemStatus: (orderId: string, itemIndex: number, status: OrderStatus) => void;
+  payBill: (
+    billId: string,
+    paymentMode: PaymentMode,
+    details?: {
+      cashReceived?: number;
+      cashChange?: number;
+      upiTxnId?: string;
+      splitCashAmount?: number;
+      splitUpiAmount?: number;
+    }
+  ) => Payment | null;
+  applyDiscount: (
+    billId: string,
+    type: 'flat' | 'percentage',
+    value: number,
+    customerName?: string,
+    authorizedBy?: string,
+    reason?: string
+  ) => void;
   markBillWhatsAppSent: (billId: string) => void;
   createDirectBill: (
     customerName: string,
     customerPhone: string,
     items: { menuItemId: string; name: string; price: number; quantity: number; image?: string; variant?: string }[],
-    notes?: string
+    notes?: string,
+    discountDetails?: {
+      type: 'flat' | 'percentage';
+      value: number;
+      amount: number;
+      authorizedBy?: string;
+      reason?: string;
+    }
   ) => Bill | null;
+  cancellations: OrderCancellation[];
+  cancelOrder: (orderId: string, reason: string, notes?: string) => boolean;
+  cancelOrderItem: (orderId: string, itemIndex: number, cancelQuantity: number, reason: string, notes?: string) => boolean;
 
   // Stock Actions
   addStockItem: (item: Omit<StockItem, 'id' | 'lastUpdated'>) => StockItem;
@@ -124,6 +157,8 @@ interface RestaurantContextType {
   deleteStockItem: (id: string) => void;
   useStockItem: (id: string, amountUsed: number, reason?: string) => boolean;
   loadStarterStock: () => void;
+  consumptions: StockConsumption[];
+  recordStockConsumption: (stockItemId: string, quantityUsed: number, reason: ConsumptionReason, notes?: string) => boolean;
 
   // Expense & Financial Actions
   addExpense: (expense: Omit<Expense, 'id'>) => Expense;
@@ -139,6 +174,9 @@ interface RestaurantContextType {
   addStaff: (user: Omit<User, 'id'>) => User;
   updateStaff: (id: string, updates: Partial<User>) => void;
   deleteStaff: (id: string) => void;
+  toggleStaffAuthorization: (id: string, authorized: boolean) => void;
+  authorizeAllStaff: () => void;
+  deauthorizeAllStaff: () => void;
 
   // Settings & Reset
   updateSettings: (updates: Partial<RestaurantSettings>) => void;
@@ -166,6 +204,8 @@ const STORAGE_KEYS = {
   SETTINGS: 'gl_pos_v5_settings',
   CARTS: 'gl_pos_v5_carts',
   CART_INSTRUCTIONS: 'gl_pos_v5_cart_instructions',
+  CONSUMPTIONS: 'gl_pos_v5_consumptions',
+  CANCELLATIONS: 'gl_pos_v5_cancellations',
 };
 
 const RestaurantContext = createContext<RestaurantContextType | undefined>(undefined);
@@ -269,6 +309,26 @@ export const RestaurantProvider: React.FC<{ children: React.ReactNode }> = ({ ch
       // ignore
     }
     return [];
+  });
+
+  const [consumptions, setConsumptions] = useState<StockConsumption[]>(() => {
+    try {
+      const stored = localStorage.getItem(STORAGE_KEYS.CONSUMPTIONS);
+      if (stored) return JSON.parse(stored);
+    } catch {
+      // ignore
+    }
+    return INITIAL_CONSUMPTIONS;
+  });
+
+  const [cancellations, setCancellations] = useState<OrderCancellation[]>(() => {
+    try {
+      const stored = localStorage.getItem(STORAGE_KEYS.CANCELLATIONS);
+      if (stored) return JSON.parse(stored);
+    } catch {
+      // ignore
+    }
+    return INITIAL_CANCELLATIONS;
   });
 
   const [activities, setActivities] = useState<ActivityLog[]>(() => {
@@ -534,7 +594,16 @@ export const RestaurantProvider: React.FC<{ children: React.ReactNode }> = ({ ch
       }
     );
 
-    // 11. Settings document listener
+    // 11. Consumptions collection listener
+    const unsubConsumptions = subscribeCollection<StockConsumption>(
+      'consumptions',
+      (remoteConsumptions) => {
+        if (!isSubscribed) return;
+        setConsumptions(remoteConsumptions.sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime()));
+      }
+    );
+
+    // 12. Settings document listener
     const unsubSettings = subscribeDocument<RestaurantSettings>(
       'settings',
       'general',
@@ -590,6 +659,8 @@ export const RestaurantProvider: React.FC<{ children: React.ReactNode }> = ({ ch
             if (payload.activities) setActivities(payload.activities);
             if (payload.settings) setSettings(payload.settings);
             if (payload.staff) setStaff(payload.staff);
+            if (payload.consumptions) setConsumptions(payload.consumptions);
+            if (payload.cancellations) setCancellations(payload.cancellations);
           } catch {
             // ignore
           }
@@ -626,6 +697,8 @@ export const RestaurantProvider: React.FC<{ children: React.ReactNode }> = ({ ch
         if (e.key === STORAGE_KEYS.MENU) setMenu(JSON.parse(e.newValue));
         if (e.key === STORAGE_KEYS.STAFF) setStaff(JSON.parse(e.newValue));
         if (e.key === STORAGE_KEYS.SETTINGS) setSettings(JSON.parse(e.newValue));
+        if (e.key === STORAGE_KEYS.CONSUMPTIONS) setConsumptions(JSON.parse(e.newValue));
+        if (e.key === STORAGE_KEYS.CANCELLATIONS) setCancellations(JSON.parse(e.newValue));
       } catch {
         // ignore
       }
@@ -676,6 +749,14 @@ export const RestaurantProvider: React.FC<{ children: React.ReactNode }> = ({ ch
   }, [restockRecords]);
 
   useEffect(() => {
+    localStorage.setItem(STORAGE_KEYS.CONSUMPTIONS, JSON.stringify(consumptions));
+  }, [consumptions]);
+
+  useEffect(() => {
+    localStorage.setItem(STORAGE_KEYS.CANCELLATIONS, JSON.stringify(cancellations));
+  }, [cancellations]);
+
+  useEffect(() => {
     localStorage.setItem(STORAGE_KEYS.ACTIVITIES, JSON.stringify(activities));
   }, [activities]);
 
@@ -703,6 +784,8 @@ export const RestaurantProvider: React.FC<{ children: React.ReactNode }> = ({ ch
         payments?: Payment[];
         expenses?: Expense[];
         restockRecords?: RestockRecord[];
+        consumptions?: StockConsumption[];
+        cancellations?: OrderCancellation[];
         activities?: ActivityLog[];
         settings?: RestaurantSettings;
         staff?: User[];
@@ -720,6 +803,8 @@ export const RestaurantProvider: React.FC<{ children: React.ReactNode }> = ({ ch
           payments: customPayload?.payments ?? payments,
           expenses: customPayload?.expenses ?? expenses,
           restockRecords: customPayload?.restockRecords ?? restockRecords,
+          consumptions: customPayload?.consumptions ?? consumptions,
+          cancellations: customPayload?.cancellations ?? cancellations,
           activities: customPayload?.activities ?? activities,
           settings: customPayload?.settings ?? settings,
           staff: customPayload?.staff ?? staff,
@@ -734,6 +819,8 @@ export const RestaurantProvider: React.FC<{ children: React.ReactNode }> = ({ ch
         if (customPayload?.payments) localStorage.setItem(STORAGE_KEYS.PAYMENTS, JSON.stringify(customPayload.payments));
         if (customPayload?.expenses) localStorage.setItem(STORAGE_KEYS.EXPENSES, JSON.stringify(customPayload.expenses));
         if (customPayload?.restockRecords) localStorage.setItem(STORAGE_KEYS.RESTOCK, JSON.stringify(customPayload.restockRecords));
+        if (customPayload?.consumptions) localStorage.setItem(STORAGE_KEYS.CONSUMPTIONS, JSON.stringify(customPayload.consumptions));
+        if (customPayload?.cancellations) localStorage.setItem(STORAGE_KEYS.CANCELLATIONS, JSON.stringify(customPayload.cancellations));
         if (customPayload?.activities) localStorage.setItem(STORAGE_KEYS.ACTIVITIES, JSON.stringify(customPayload.activities));
         if (customPayload?.settings) localStorage.setItem(STORAGE_KEYS.SETTINGS, JSON.stringify(customPayload.settings));
         if (customPayload?.staff) localStorage.setItem(STORAGE_KEYS.STAFF, JSON.stringify(customPayload.staff));
@@ -777,6 +864,14 @@ export const RestaurantProvider: React.FC<{ children: React.ReactNode }> = ({ ch
           if (password !== expectedPassword) {
             return null;
           }
+        }
+        if (found.role !== 'admin' && found.authorized === false) {
+          addToast({
+            title: 'Shift Not Authorized',
+            message: 'Your shift has not been authorized by Admin yet. Please request morning authorization.',
+            type: 'warning',
+          });
+          return null;
         }
         setCurrentUser(found);
         const newAct: ActivityLog = {
@@ -1538,6 +1633,7 @@ export const RestaurantProvider: React.FC<{ children: React.ReactNode }> = ({ ch
             mergedItems[idx] = {
               ...mergedItems[idx],
               quantity: (Number(mergedItems[idx].quantity) || 1) + (Number(c.quantity) || 1),
+              status: 'Pending',
             };
           } else {
             mergedItems.push({
@@ -1547,6 +1643,7 @@ export const RestaurantProvider: React.FC<{ children: React.ReactNode }> = ({ ch
               quantity: Number(c.quantity) || 1,
               image: c.image || '',
               variant: c.variant || 'Regular',
+              status: 'Pending',
             });
           }
         });
@@ -1586,6 +1683,7 @@ export const RestaurantProvider: React.FC<{ children: React.ReactNode }> = ({ ch
             quantity: Number(c.quantity) || 1,
             image: c.image || '',
             variant: c.variant || 'Regular',
+            status: 'Pending',
           })),
           instructions,
           status: 'Pending',
@@ -1798,7 +1896,19 @@ export const RestaurantProvider: React.FC<{ children: React.ReactNode }> = ({ ch
       let targetOrder: Order | undefined;
       const updatedOrders = orders.map((o) => {
         if (o.id === orderId) {
-          targetOrder = { ...o, status, updatedAt: new Date().toISOString() };
+          const updatedItems = (o.items || []).map((it) => {
+            if (status === 'Ready' && it.status !== 'Delivered') {
+              return { ...it, status: 'Ready' as OrderStatus, readyAt: it.readyAt || new Date().toISOString() };
+            }
+            if (status === 'Delivered') {
+              return { ...it, status: 'Delivered' as OrderStatus };
+            }
+            if (status === 'Preparing' && (!it.status || it.status === 'Pending')) {
+              return { ...it, status: 'Preparing' as OrderStatus };
+            }
+            return it;
+          });
+          targetOrder = { ...o, status, items: updatedItems, updatedAt: new Date().toISOString() };
           return targetOrder;
         }
         return o;
@@ -1852,11 +1962,111 @@ export const RestaurantProvider: React.FC<{ children: React.ReactNode }> = ({ ch
     [orders, activities, settings.soundAlerts, broadcastSync, addToast]
   );
 
+  const updateOrderItemStatus = useCallback(
+    (orderId: string, itemIndex: number, itemStatus: OrderStatus) => {
+      let targetOrder: Order | undefined;
+      let targetItemName = '';
+
+      const updatedOrders = orders.map((o) => {
+        if (o.id === orderId) {
+          const items = [...(o.items || [])];
+          if (items[itemIndex]) {
+            targetItemName = items[itemIndex].name;
+            items[itemIndex] = {
+              ...items[itemIndex],
+              status: itemStatus,
+              readyAt: itemStatus === 'Ready' ? new Date().toISOString() : items[itemIndex].readyAt,
+            };
+          }
+
+          // Compute overall order status based on all item states
+          const totalItems = items.length;
+          const deliveredCount = items.filter((it) => it.status === 'Delivered').length;
+          const readyCount = items.filter((it) => it.status === 'Ready').length;
+          const preparingCount = items.filter((it) => it.status === 'Preparing').length;
+
+          let newOrderStatus: OrderStatus = o.status;
+          if (totalItems > 0 && deliveredCount === totalItems) {
+            newOrderStatus = 'Delivered';
+          } else if (totalItems > 0 && (readyCount === totalItems || readyCount + deliveredCount === totalItems)) {
+            newOrderStatus = 'Ready';
+          } else if (readyCount > 0 || preparingCount > 0 || deliveredCount > 0) {
+            newOrderStatus = 'Preparing';
+          } else {
+            newOrderStatus = 'Pending';
+          }
+
+          targetOrder = {
+            ...o,
+            items,
+            status: newOrderStatus,
+            updatedAt: new Date().toISOString(),
+          };
+          return targetOrder;
+        }
+        return o;
+      });
+
+      setOrders(updatedOrders);
+
+      if (itemStatus === 'Ready' && settings.soundAlerts) {
+        soundService.playSuccess();
+      }
+
+      const newAct: ActivityLog = {
+        id: `act-${Date.now()}`,
+        type: 'order_status',
+        title: `${targetItemName || 'Dish'} is ${itemStatus}`,
+        description: `Order #${targetOrder?.orderNumber || ''} (${targetOrder?.tableName || 'Table'}) • Item status: ${itemStatus}`,
+        timestamp: new Date().toISOString(),
+        iconType: 'order',
+      };
+      const updatedActivities = [newAct, ...activities];
+      setActivities(updatedActivities);
+
+      broadcastSync(
+        {
+          orders: updatedOrders,
+          activities: updatedActivities,
+        },
+        itemStatus === 'Ready'
+          ? {
+              type: 'ITEM_READY',
+              payload: {
+                orderId,
+                orderNumber: targetOrder?.orderNumber,
+                tableName: targetOrder?.tableName,
+                itemName: targetItemName,
+              },
+            }
+          : undefined
+      );
+
+      if (targetOrder) {
+        saveDocument('orders', orderId, targetOrder as unknown as Record<string, unknown>);
+      }
+      saveDocument('activities', newAct.id, newAct as unknown as Record<string, unknown>);
+
+      addToast({
+        title: itemStatus === 'Ready' ? `Dish Ready for Waiter!` : `Item: ${itemStatus}`,
+        message: `${targetItemName} for ${targetOrder?.tableName || 'Table'} marked as ${itemStatus}.`,
+        type: itemStatus === 'Ready' ? 'success' : 'info',
+      });
+    },
+    [orders, activities, settings.soundAlerts, broadcastSync, addToast]
+  );
+
   const payBill = useCallback(
     (
       billId: string,
       paymentMode: PaymentMode,
-      details?: { cashReceived?: number; cashChange?: number; upiTxnId?: string }
+      details?: {
+        cashReceived?: number;
+        cashChange?: number;
+        upiTxnId?: string;
+        splitCashAmount?: number;
+        splitUpiAmount?: number;
+      }
     ): Payment | null => {
       const bill = bills.find((b) => b.id === billId);
       if (!bill) return null;
@@ -1874,12 +2084,34 @@ export const RestaurantProvider: React.FC<{ children: React.ReactNode }> = ({ ch
         cashReceived: details?.cashReceived,
         cashChange: details?.cashChange,
         upiTxnId: details?.upiTxnId,
+        splitCashAmount: details?.splitCashAmount,
+        splitUpiAmount: details?.splitUpiAmount,
+        discountAmount: bill.discountAmount || 0,
+        discountAuthorizedBy: bill.discountAuthorizedBy,
+        discountReason: bill.discountReason,
         timestamp: new Date().toISOString(),
         cashierName: currentUser?.name || 'Cashier',
       };
 
       const updatedPayments = [newPayment, ...payments];
       setPayments(updatedPayments);
+
+      // Link and finalize orders belonging to this settled bill
+      const paidOrderIds = new Set(bill.orderIds || []);
+      const updatedOrders = orders.map((o) => {
+        if (
+          paidOrderIds.has(o.id) ||
+          (o.tableId === bill.tableId && (!o.billId || o.billId === billId) && (!bill.partyId || o.partyId === bill.partyId))
+        ) {
+          return {
+            ...o,
+            billId: bill.id,
+            status: (o.status === 'Cancelled' ? 'Cancelled' : 'Delivered') as OrderStatus,
+          };
+        }
+        return o;
+      });
+      setOrders(updatedOrders);
 
       const updatedBills = bills.map((b) => {
         if (b.id === billId) {
@@ -1888,6 +2120,8 @@ export const RestaurantProvider: React.FC<{ children: React.ReactNode }> = ({ ch
             status: 'Paid' as const,
             paymentMode,
             paymentId,
+            splitCashAmount: details?.splitCashAmount,
+            splitUpiAmount: details?.splitUpiAmount,
             paidAt: new Date().toISOString(),
             cashierName: currentUser?.name || 'Cashier',
           };
@@ -1971,7 +2205,9 @@ export const RestaurantProvider: React.FC<{ children: React.ReactNode }> = ({ ch
         id: `act-${Date.now()}`,
         type: 'payment_received',
         title: `Bill Paid (${paymentMode})`,
-        description: `${bill.tableName} • ₹ ${bill.total}`,
+        description: `${bill.tableName} • ₹ ${bill.total}${
+          details?.splitCashAmount ? ` (Cash: ₹${details.splitCashAmount}, UPI: ₹${details.splitUpiAmount})` : ''
+        }`,
         timestamp: new Date().toISOString(),
         iconType: 'payment',
       };
@@ -2017,7 +2253,14 @@ export const RestaurantProvider: React.FC<{ children: React.ReactNode }> = ({ ch
       customerName: string,
       customerPhone: string,
       items: { menuItemId: string; name: string; price: number; quantity: number; image?: string; variant?: string }[],
-      notes?: string
+      notes?: string,
+      discountDetails?: {
+        type: 'flat' | 'percentage';
+        value: number;
+        amount: number;
+        authorizedBy?: string;
+        reason?: string;
+      }
     ): Bill | null => {
       if (!items || items.length === 0) return null;
 
@@ -2027,8 +2270,10 @@ export const RestaurantProvider: React.FC<{ children: React.ReactNode }> = ({ ch
       const billId = `bill-counter-${Date.now()}`;
 
       const subtotal = items.reduce((sum, it) => sum + (Number(it.price) || 0) * (Number(it.quantity) || 1), 0);
-      const taxAmt = Math.round((subtotal * (Number(settings.gstPercent) || 5)) / 100);
-      const total = subtotal + taxAmt;
+      const discountAmt = discountDetails ? discountDetails.amount : 0;
+      const taxable = Math.max(0, subtotal - discountAmt);
+      const taxAmt = Math.round((taxable * (Number(settings.gstPercent) || 5)) / 100);
+      const total = taxable + taxAmt;
 
       const newOrder: Order = {
         id: orderId,
@@ -2061,9 +2306,11 @@ export const RestaurantProvider: React.FC<{ children: React.ReactNode }> = ({ ch
         customerPhone: customerPhone.trim(),
         orderIds: [orderId],
         subtotal,
-        discountType: 'flat',
-        discountValue: 0,
-        discountAmount: 0,
+        discountType: discountDetails ? discountDetails.type : 'flat',
+        discountValue: discountDetails ? discountDetails.value : 0,
+        discountAmount: discountAmt,
+        discountAuthorizedBy: discountDetails?.authorizedBy,
+        discountReason: discountDetails?.reason,
         taxPercent: settings.gstPercent,
         taxAmount: taxAmt,
         total,
@@ -2094,21 +2341,36 @@ export const RestaurantProvider: React.FC<{ children: React.ReactNode }> = ({ ch
   );
 
   const applyDiscount = useCallback(
-    (billId: string, type: 'flat' | 'percentage', value: number) => {
+    (
+      billId: string,
+      type: 'flat' | 'percentage',
+      value: number,
+      customerName?: string,
+      authorizedBy?: string,
+      reason?: string
+    ) => {
       let savedBill: Bill | undefined;
       const updatedBills = bills.map((b) => {
         if (b.id === billId) {
+          const effectiveTaxPercent =
+            b.taxPercent !== undefined && b.taxPercent !== null && b.taxPercent > 0
+              ? b.taxPercent
+              : settings.gstPercent || 5;
           const discountAmt =
-            type === 'percentage' ? (b.subtotal * value) / 100 : value;
+            type === 'percentage' ? Math.round((b.subtotal * value) / 100) : value;
           const taxable = Math.max(0, b.subtotal - discountAmt);
-          const taxAmt = Math.round((taxable * b.taxPercent) / 100);
+          const taxAmt = Math.round((taxable * effectiveTaxPercent) / 100);
           const total = taxable + taxAmt;
 
           savedBill = {
             ...b,
+            customerName: customerName || b.customerName,
             discountType: type,
             discountValue: value,
             discountAmount: discountAmt,
+            discountAuthorizedBy: authorizedBy || 'Owner / Proprietor',
+            discountReason: reason || undefined,
+            taxPercent: effectiveTaxPercent,
             taxAmount: taxAmt,
             total,
           };
@@ -2117,13 +2379,284 @@ export const RestaurantProvider: React.FC<{ children: React.ReactNode }> = ({ ch
         return b;
       });
 
+      const newAct: ActivityLog = {
+        id: `act-${Date.now()}`,
+        type: 'discount_applied',
+        title: `Discount Applied: ₹${savedBill?.discountAmount || 0}`,
+        description: `${value}${type === 'percentage' ? '%' : ' flat'} discount authorized by ${
+          authorizedBy || 'Admin'
+        } for ${savedBill?.tableName || 'Table'}`,
+        timestamp: new Date().toISOString(),
+        iconType: 'payment',
+      };
+      const updatedActivities = [newAct, ...activities];
+      setActivities(updatedActivities);
+
       setBills(updatedBills);
-      broadcastSync({ bills: updatedBills });
+      broadcastSync({ bills: updatedBills, activities: updatedActivities });
       if (savedBill) {
         saveDocument('bills', billId, savedBill as unknown as Record<string, unknown>);
+        saveDocument('activities', newAct.id, newAct as unknown as Record<string, unknown>);
       }
+
+      addToast({
+        title: 'Discount Applied',
+        message: `₹${savedBill?.discountAmount || 0} discount authorized by ${authorizedBy || 'Admin'}.`,
+        type: 'success',
+      });
     },
-    [bills, broadcastSync]
+    [bills, activities, settings.gstPercent, broadcastSync, addToast]
+  );
+
+  const cancelOrder = useCallback(
+    (orderId: string, reason: string, notes?: string): boolean => {
+      const targetOrder = orders.find((o) => o.id === orderId);
+      if (!targetOrder) {
+        addToast({ title: 'Order Not Found', message: 'Could not find order to cancel.', type: 'error' });
+        return false;
+      }
+
+      const cancelledOrderAmount = (targetOrder.items || []).reduce((sum, i) => sum + i.price * i.quantity, 0);
+      const cancellationRecord: OrderCancellation = {
+        id: `canc-${Date.now()}`,
+        orderId,
+        orderNumber: targetOrder.orderNumber,
+        billId: targetOrder.billId,
+        tableId: targetOrder.tableId,
+        tableName: targetOrder.tableName,
+        cancelledBy: currentUser ? `${currentUser.name} (${currentUser.role.toUpperCase()})` : 'Cashier',
+        cancelledAt: new Date().toISOString(),
+        reason,
+        notes: notes || undefined,
+        items: (targetOrder.items || []).map((it) => ({
+          menuItemId: it.menuItemId,
+          name: it.name,
+          quantity: it.quantity,
+          price: it.price,
+          variant: it.variant,
+        })),
+        totalAmount: cancelledOrderAmount,
+        type: 'full_order',
+      };
+
+      const updatedCancellations = [cancellationRecord, ...cancellations];
+      setCancellations(updatedCancellations);
+
+      const updatedOrders = orders.map((o) => {
+        if (o.id === orderId) {
+          return {
+            ...o,
+            status: 'Cancelled' as OrderStatus,
+            items: (o.items || []).map((it) => ({
+              ...it,
+              status: 'Cancelled' as OrderStatus,
+            })),
+            updatedAt: new Date().toISOString(),
+          };
+        }
+        return o;
+      });
+      setOrders(updatedOrders);
+
+      // Recalculate bill
+      let savedBill: Bill | undefined;
+      const updatedBills = bills.map((b) => {
+        if (b.id === targetOrder.billId || b.orderIds.includes(orderId)) {
+          const remainingBillOrders = updatedOrders.filter(
+            (o) => b.orderIds.includes(o.id) && o.status !== 'Cancelled'
+          );
+          const newSubtotal = remainingBillOrders.reduce(
+            (sum, ord) => sum + (ord.items || []).reduce((iSum, it) => iSum + it.price * it.quantity, 0),
+            0
+          );
+          const effectiveTaxPercent = b.taxPercent || settings.gstPercent || 5;
+          const discountAmt =
+            b.discountType === 'percentage'
+              ? Math.round((newSubtotal * (b.discountValue || 0)) / 100)
+              : Math.min(newSubtotal, b.discountValue || 0);
+          const taxable = Math.max(0, newSubtotal - discountAmt);
+          const taxAmt = Math.round((taxable * effectiveTaxPercent) / 100);
+          const newTotal = taxable + taxAmt;
+
+          savedBill = {
+            ...b,
+            subtotal: newSubtotal,
+            discountAmount: discountAmt,
+            taxAmount: taxAmt,
+            total: newTotal,
+            status: newSubtotal === 0 ? 'Paid' : b.status,
+          };
+          return savedBill;
+        }
+        return b;
+      });
+      setBills(updatedBills);
+
+      const newAct: ActivityLog = {
+        id: `act-${Date.now()}`,
+        type: 'order_cancelled',
+        title: `Order #${targetOrder.orderNumber} Cancelled`,
+        description: `Cancelled by ${currentUser?.name || 'Cashier'} for ${targetOrder.tableName}. Reason: ${reason} (₹${cancelledOrderAmount})`,
+        timestamp: new Date().toISOString(),
+        iconType: 'order',
+      };
+      const updatedActivities = [newAct, ...activities];
+      setActivities(updatedActivities);
+
+      broadcastSync({
+        orders: updatedOrders,
+        bills: updatedBills,
+        cancellations: updatedCancellations,
+        activities: updatedActivities,
+      });
+
+      saveDocument('orders', orderId, { status: 'Cancelled', updatedAt: new Date().toISOString() });
+      if (savedBill) {
+        saveDocument('bills', savedBill.id, savedBill as unknown as Record<string, unknown>);
+      }
+      saveDocument('cancellations', cancellationRecord.id, cancellationRecord as unknown as Record<string, unknown>);
+      saveDocument('activities', newAct.id, newAct as unknown as Record<string, unknown>);
+
+      addToast({
+        title: `Order #${targetOrder.orderNumber} Cancelled`,
+        message: `Order for ${targetOrder.tableName} voided. Reason: ${reason}`,
+        type: 'info',
+      });
+      return true;
+    },
+    [orders, bills, cancellations, activities, settings.gstPercent, currentUser, broadcastSync, addToast]
+  );
+
+  const cancelOrderItem = useCallback(
+    (orderId: string, itemIndex: number, cancelQuantity: number, reason: string, notes?: string): boolean => {
+      const targetOrder = orders.find((o) => o.id === orderId);
+      if (!targetOrder || !targetOrder.items || !targetOrder.items[itemIndex]) {
+        addToast({ title: 'Item Not Found', message: 'Could not find order item to cancel.', type: 'error' });
+        return false;
+      }
+
+      const targetItem = targetOrder.items[itemIndex];
+      const actualQtyToCancel = Math.min(cancelQuantity, targetItem.quantity);
+      const voidAmount = targetItem.price * actualQtyToCancel;
+
+      const cancellationRecord: OrderCancellation = {
+        id: `canc-${Date.now()}`,
+        orderId,
+        orderNumber: targetOrder.orderNumber,
+        billId: targetOrder.billId,
+        tableId: targetOrder.tableId,
+        tableName: targetOrder.tableName,
+        cancelledBy: currentUser ? `${currentUser.name} (${currentUser.role.toUpperCase()})` : 'Cashier',
+        cancelledAt: new Date().toISOString(),
+        reason,
+        notes: notes || undefined,
+        items: [
+          {
+            menuItemId: targetItem.menuItemId,
+            name: targetItem.name,
+            quantity: actualQtyToCancel,
+            price: targetItem.price,
+            variant: targetItem.variant,
+          },
+        ],
+        totalAmount: voidAmount,
+        type: 'specific_items',
+      };
+
+      const updatedCancellations = [cancellationRecord, ...cancellations];
+      setCancellations(updatedCancellations);
+
+      const updatedItems = [...targetOrder.items];
+      if (targetItem.quantity <= actualQtyToCancel) {
+        updatedItems.splice(itemIndex, 1);
+      } else {
+        updatedItems[itemIndex] = {
+          ...targetItem,
+          quantity: targetItem.quantity - actualQtyToCancel,
+        };
+      }
+
+      const isOrderNowEmpty = updatedItems.length === 0;
+
+      const updatedOrders = orders.map((o) => {
+        if (o.id === orderId) {
+          return {
+            ...o,
+            items: updatedItems,
+            status: isOrderNowEmpty ? ('Cancelled' as OrderStatus) : o.status,
+            updatedAt: new Date().toISOString(),
+          };
+        }
+        return o;
+      });
+      setOrders(updatedOrders);
+
+      // Recalculate bill
+      let savedBill: Bill | undefined;
+      const updatedBills = bills.map((b) => {
+        if (b.id === targetOrder.billId || b.orderIds.includes(orderId)) {
+          const remainingBillOrders = updatedOrders.filter(
+            (o) => b.orderIds.includes(o.id) && o.status !== 'Cancelled'
+          );
+          const newSubtotal = remainingBillOrders.reduce(
+            (sum, ord) => sum + (ord.items || []).reduce((iSum, it) => iSum + it.price * it.quantity, 0),
+            0
+          );
+          const effectiveTaxPercent = b.taxPercent || settings.gstPercent || 5;
+          const discountAmt =
+            b.discountType === 'percentage'
+              ? Math.round((newSubtotal * (b.discountValue || 0)) / 100)
+              : Math.min(newSubtotal, b.discountValue || 0);
+          const taxable = Math.max(0, newSubtotal - discountAmt);
+          const taxAmt = Math.round((taxable * effectiveTaxPercent) / 100);
+          const newTotal = taxable + taxAmt;
+
+          savedBill = {
+            ...b,
+            subtotal: newSubtotal,
+            discountAmount: discountAmt,
+            taxAmount: taxAmt,
+            total: newTotal,
+          };
+          return savedBill;
+        }
+        return b;
+      });
+      setBills(updatedBills);
+
+      const newAct: ActivityLog = {
+        id: `act-${Date.now()}`,
+        type: 'order_cancelled',
+        title: `Item Cancelled: ${targetItem.name} (${actualQtyToCancel}×)`,
+        description: `${actualQtyToCancel}× ${targetItem.name} voided from Order #${targetOrder.orderNumber} (${targetOrder.tableName}). Reason: ${reason}`,
+        timestamp: new Date().toISOString(),
+        iconType: 'order',
+      };
+      const updatedActivities = [newAct, ...activities];
+      setActivities(updatedActivities);
+
+      broadcastSync({
+        orders: updatedOrders,
+        bills: updatedBills,
+        cancellations: updatedCancellations,
+        activities: updatedActivities,
+      });
+
+      saveDocument('orders', orderId, { items: updatedItems, updatedAt: new Date().toISOString() });
+      if (savedBill) {
+        saveDocument('bills', savedBill.id, savedBill as unknown as Record<string, unknown>);
+      }
+      saveDocument('cancellations', cancellationRecord.id, cancellationRecord as unknown as Record<string, unknown>);
+      saveDocument('activities', newAct.id, newAct as unknown as Record<string, unknown>);
+
+      addToast({
+        title: `Dish Cancelled: ${targetItem.name}`,
+        message: `${actualQtyToCancel}× ${targetItem.name} removed from bill. Reason: ${reason}`,
+        type: 'info',
+      });
+      return true;
+    },
+    [orders, bills, cancellations, activities, settings.gstPercent, currentUser, broadcastSync, addToast]
   );
 
   const markBillWhatsAppSent = useCallback(
@@ -2401,6 +2934,92 @@ export const RestaurantProvider: React.FC<{ children: React.ReactNode }> = ({ ch
     [stock, activities, settings.soundAlerts, broadcastSync, addToast]
   );
 
+  const recordStockConsumption = useCallback(
+    (stockItemId: string, quantityUsed: number, reason: ConsumptionReason, notes?: string): boolean => {
+      const item = stock.find((s) => s.id === stockItemId);
+      if (!item) return false;
+
+      if (quantityUsed <= 0) {
+        addToast({
+          title: 'Invalid Consumption Quantity',
+          message: 'Please enter an amount greater than zero.',
+          type: 'warning',
+        });
+        return false;
+      }
+
+      const remaining = Math.max(0, Number((item.quantity - quantityUsed).toFixed(2)));
+      let savedStock: StockItem | undefined;
+      const updatedStock = stock.map((s) => {
+        if (s.id === stockItemId) {
+          savedStock = { ...s, quantity: remaining, lastUpdated: new Date().toISOString() };
+          return savedStock;
+        }
+        return s;
+      });
+      setStock(updatedStock);
+
+      const newConsumption: StockConsumption = {
+        id: `cons-${Date.now()}`,
+        stockItemId: item.id,
+        stockItemName: item.name,
+        quantityUsed,
+        unit: item.unit,
+        reason,
+        notes: notes || undefined,
+        timestamp: new Date().toISOString(),
+        recordedBy: currentUser?.name || 'Kitchen Staff',
+      };
+
+      const updatedConsumptions = [newConsumption, ...consumptions];
+      setConsumptions(updatedConsumptions);
+      localStorage.setItem(STORAGE_KEYS.CONSUMPTIONS, JSON.stringify(updatedConsumptions));
+
+      const newAct: ActivityLog = {
+        id: `act-${Date.now()}`,
+        type: 'stock_used',
+        title: `Consumption: ${item.name} (-${quantityUsed} ${item.unit})`,
+        description: `Reason: ${reason} (${remaining} ${item.unit} remaining)${notes ? ` • ${notes}` : ''}`,
+        timestamp: new Date().toISOString(),
+        iconType: 'stock',
+      };
+      const updatedActivities = [newAct, ...activities];
+      setActivities(updatedActivities);
+
+      broadcastSync({
+        stock: updatedStock,
+        consumptions: updatedConsumptions,
+        activities: updatedActivities,
+      });
+
+      if (savedStock) {
+        saveDocument('stock', stockItemId, savedStock as unknown as Record<string, unknown>);
+      }
+      saveDocument('consumptions', newConsumption.id, newConsumption as unknown as Record<string, unknown>);
+      saveDocument('activities', newAct.id, newAct as unknown as Record<string, unknown>);
+
+      if (remaining <= item.alertLevel) {
+        addToast({
+          title: `⚠️ LOW STOCK ALERT: ${item.name}`,
+          message: `Only ${remaining} ${item.unit} left! Alert threshold is ${item.alertLevel} ${item.unit}.`,
+          type: 'error',
+        });
+        if (settings.soundAlerts) {
+          soundService.playAlert();
+        }
+      } else {
+        addToast({
+          title: `Consumption Recorded`,
+          message: `Used ${quantityUsed} ${item.unit} of ${item.name} (${reason}). Remaining: ${remaining} ${item.unit}.`,
+          type: 'success',
+        });
+      }
+
+      return true;
+    },
+    [stock, consumptions, activities, currentUser?.name, settings.soundAlerts, broadcastSync, addToast]
+  );
+
   const loadStarterStock = useCallback(() => {
     setStock(STARTER_STOCK_ITEMS);
     broadcastSync({ stock: STARTER_STOCK_ITEMS });
@@ -2573,6 +3192,67 @@ export const RestaurantProvider: React.FC<{ children: React.ReactNode }> = ({ ch
     [staff, broadcastSync]
   );
 
+  const toggleStaffAuthorization = useCallback(
+    (id: string, authorized: boolean) => {
+      let targetUser: User | undefined;
+      const updatedStaff = staff.map((s) => {
+        if (s.id === id) {
+          targetUser = {
+            ...s,
+            authorized,
+            authorizedAt: authorized ? new Date().toISOString() : undefined,
+          };
+          return targetUser;
+        }
+        return s;
+      });
+      setStaff(updatedStaff);
+      broadcastSync({ staff: updatedStaff });
+      if (targetUser) {
+        saveDocument('staff', id, targetUser as unknown as Record<string, unknown>);
+      }
+      addToast({
+        title: authorized ? 'Staff Authorized' : 'Authorization Revoked',
+        message: `${targetUser?.name || 'Staff member'} is now ${
+          authorized ? 'authorized to log in & work' : 'deauthorized (login disabled)'
+        }.`,
+        type: authorized ? 'success' : 'info',
+      });
+    },
+    [staff, broadcastSync, addToast]
+  );
+
+  const authorizeAllStaff = useCallback(() => {
+    const now = new Date().toISOString();
+    const updatedStaff = staff.map((s) => ({
+      ...s,
+      authorized: true,
+      authorizedAt: now,
+    }));
+    setStaff(updatedStaff);
+    broadcastSync({ staff: updatedStaff });
+    batchSaveDocuments('staff', updatedStaff);
+    addToast({
+      title: 'Morning Shift: All Staff Authorized',
+      message: 'All kitchen, waiter, and billing staff can now log in and access their POS terminals.',
+      type: 'success',
+    });
+  }, [staff, broadcastSync, addToast]);
+
+  const deauthorizeAllStaff = useCallback(() => {
+    const updatedStaff = staff.map((s) =>
+      s.role === 'admin' ? s : { ...s, authorized: false, authorizedAt: undefined }
+    );
+    setStaff(updatedStaff);
+    broadcastSync({ staff: updatedStaff });
+    batchSaveDocuments('staff', updatedStaff);
+    addToast({
+      title: 'End of Shift: All Staff Deauthorized',
+      message: 'Staff access revoked for the day. Staff cannot access dashboards until morning authorization.',
+      type: 'warning',
+    });
+  }, [staff, broadcastSync, addToast]);
+
   // Settings & Reset
   const updateSettings = useCallback(
     (updates: Partial<RestaurantSettings>) => {
@@ -2684,10 +3364,14 @@ export const RestaurantProvider: React.FC<{ children: React.ReactNode }> = ({ ch
         updateTableStatus,
         sendOrderToKitchen,
         updateOrderStatus,
+        updateOrderItemStatus,
         payBill,
         applyDiscount,
         markBillWhatsAppSent,
         createDirectBill,
+        cancellations,
+        cancelOrder,
+        cancelOrderItem,
         addStockItem,
         updateStockItem,
         updateStockQuantity,
@@ -2695,6 +3379,8 @@ export const RestaurantProvider: React.FC<{ children: React.ReactNode }> = ({ ch
         deleteStockItem,
         useStockItem,
         loadStarterStock,
+        consumptions,
+        recordStockConsumption,
         addExpense,
         deleteExpense,
         addMenuItem,
@@ -2704,6 +3390,9 @@ export const RestaurantProvider: React.FC<{ children: React.ReactNode }> = ({ ch
         addStaff,
         updateStaff,
         deleteStaff,
+        toggleStaffAuthorization,
+        authorizeAllStaff,
+        deauthorizeAllStaff,
         updateSettings,
         resetDemoData,
         toasts,

@@ -1,6 +1,6 @@
 services:
   - type: web
-    name: greenleaf-restaurant-pos
+    name: vaa-nanba-restaurant-pos
     runtime: static
     buildCommand: npm install --legacy-peer-deps && npm run build
     staticPublishPath: ./dist

@@ -1,4 +1,4 @@
-# Green Leaf Restaurant POS ("Good Food • Happy People")
+# Vaa Nanba Restaurant POS ("Good Food • Happy People")
 
 A role-based, production-ready Restaurant Point of Sale (POS) web application designed for four key restaurant operations: **Waiter**, **Kitchen**, **Cashier (Billing Counter)**, and **Admin Dashboard**.
 

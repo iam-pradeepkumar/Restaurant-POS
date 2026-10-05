@@ -1,4 +1,6 @@
 import React, { useState, useEffect } from 'react';
+import jsPDF from 'jspdf';
+import autoTable from 'jspdf-autotable';
 import { useRestaurant } from '../../context/RestaurantContext';
 import {
   LayoutDashboard,
@@ -45,6 +47,15 @@ import {
   SlidersHorizontal,
   Calendar,
   IndianRupee,
+  Percent,
+  Ban,
+  Shield,
+  ShieldCheck,
+  ShieldAlert,
+  Lock,
+  Unlock,
+  Sun,
+  Moon,
 } from 'lucide-react';
 import {
   ResponsiveContainer,
@@ -75,6 +86,8 @@ import {
   Expense,
   RestockRecord,
   Bill,
+  StockConsumption,
+  ConsumptionReason,
 } from '../../types';
 
 type AdminTab =
@@ -99,6 +112,7 @@ export const AdminView: React.FC = () => {
     stock,
     staff,
     payments,
+    cancellations,
     expenses,
     restockRecords,
     activities,
@@ -118,11 +132,16 @@ export const AdminView: React.FC = () => {
     restockStockItem,
     deleteStockItem,
     loadStarterStock,
+    consumptions,
+    recordStockConsumption,
     addExpense,
     deleteExpense,
     addStaff,
     updateStaff,
     deleteStaff,
+    toggleStaffAuthorization,
+    authorizeAllStaff,
+    deauthorizeAllStaff,
     seatGuests,
     freeTable,
     addToast,
@@ -257,6 +276,40 @@ export const AdminView: React.FC = () => {
     }
   };
 
+  // Edit Menu Item Modal State
+  const [editingMenuItem, setEditingMenuItem] = useState<MenuItem | null>(null);
+  const [editMenuName, setEditMenuName] = useState('');
+  const [editMenuCat, setEditMenuCat] = useState<MenuCategory>('Main Course');
+  const [editMenuPrice, setEditMenuPrice] = useState<number>(0);
+  const [editMenuVeg, setEditMenuVeg] = useState<boolean>(true);
+  const [editMenuAvailable, setEditMenuAvailable] = useState<boolean>(true);
+  const [editMenuDesc, setEditMenuDesc] = useState<string>('');
+  const [editMenuVariant, setEditMenuVariant] = useState<string>('Regular');
+  const [editMenuImage, setEditMenuImage] = useState<string>('');
+
+  const handleOpenEditMenu = (item: MenuItem) => {
+    setEditingMenuItem(item);
+    setEditMenuName(item.name);
+    setEditMenuCat(item.category);
+    setEditMenuPrice(item.price);
+    setEditMenuVeg(item.isVeg);
+    setEditMenuAvailable(item.available);
+    setEditMenuDesc(item.description || '');
+    setEditMenuVariant(item.variant || 'Regular');
+    setEditMenuImage(item.image || '');
+  };
+
+  const handleEditMenuPhotoCapture = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (file) {
+      const reader = new FileReader();
+      reader.onloadend = () => {
+        setEditMenuImage(reader.result as string);
+      };
+      reader.readAsDataURL(file);
+    }
+  };
+
   // Staff Modals
   const [showAddStaffModal, setShowAddStaffModal] = useState(false);
   const [newStaffName, setNewStaffName] = useState('');
@@ -304,6 +357,28 @@ export const AdminView: React.FC = () => {
   const [editStockPhoto, setEditStockPhoto] = useState<string>('');
   const [stockToDelete, setStockToDelete] = useState<StockItem | null>(null);
 
+  // Stock Sub-tab: 'inventory' | 'consumption'
+  const [stockSubTab, setStockSubTab] = useState<'inventory' | 'consumption'>('inventory');
+  const [showConsumeModal, setShowConsumeModal] = useState(false);
+  const [consumeStockItemId, setConsumeStockItemId] = useState<string>('');
+  const [consumeQty, setConsumeQty] = useState<number>(1);
+  const [consumeReason, setConsumeReason] = useState<ConsumptionReason>('Kitchen Cooking');
+  const [consumeNotes, setConsumeNotes] = useState<string>('');
+  const [consumptionSearchQuery, setConsumptionSearchQuery] = useState<string>('');
+  const [consumptionReasonFilter, setConsumptionReasonFilter] = useState<string>('All');
+
+  const handleOpenConsumeModal = (item?: StockItem) => {
+    if (item) {
+      setConsumeStockItemId(item.id);
+    } else if (stock.length > 0) {
+      setConsumeStockItemId(stock[0].id);
+    }
+    setConsumeQty(1);
+    setConsumeReason('Kitchen Cooking');
+    setConsumeNotes('');
+    setShowConsumeModal(true);
+  };
+
   // Expense Modals
   const [showAddExpenseModal, setShowAddExpenseModal] = useState(false);
   const [newExpenseTitle, setNewExpenseTitle] = useState('');
@@ -319,9 +394,10 @@ export const AdminView: React.FC = () => {
 
   // Reports Filters
   const [reportsTimeframe, setReportsTimeframe] = useState<'today' | '7days' | 'month' | 'all'>('all');
-  const [reportsSubTab, setReportsSubTab] = useState<'summary' | 'orders' | 'expenses'>('summary');
+  const [reportsSubTab, setReportsSubTab] = useState<'summary' | 'orders' | 'discounts' | 'cancellations' | 'expenses'>('summary');
   const [reportsFilterPayment, setReportsFilterPayment] = useState<'All' | 'Cash' | 'UPI'>('All');
   const [reportsSearch, setReportsSearch] = useState('');
+  const [newAuthorizerName, setNewAuthorizerName] = useState('');
 
   const handleStockPhotoCapture = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -398,31 +474,482 @@ export const AdminView: React.FC = () => {
     setEditStockPhoto(stk.image || '');
   };
 
-  // Export to CSV helper
-  const handleExportCSV = () => {
-    const paidBillsList = bills.filter((b) => b.status === 'Paid');
-    const csvHeader = 'Bill ID,Table,Customer Name,Customer Phone,Items Ordered,Subtotal,Discount,Tax (GST),Total Amount,Payment Mode,Cashier,Date & Time\n';
-    const csvRows = (paidBillsList.length > 0 ? paidBillsList : bills).map((b) => {
-      const bOrders = orders.filter((o) => (b.orderIds || []).includes(o.id) || o.billId === b.id);
-      const itemsSummary = bOrders
-        .flatMap((o) => (o.items || []).map((i) => `${i.quantity}x ${i.name}`))
-        .join('; ');
-      return `"${b.id}","${b.tableName}","${b.customerName || 'Guest'}","${b.customerPhone || ''}","${itemsSummary || 'Dine-in'}",${b.subtotal},${b.discountAmount},${b.taxAmount},${b.total},"${b.paymentMode || 'Cash'}","${b.cashierName || 'Cashier'}","${b.paidAt || new Date().toISOString()}"`;
-    });
+  // Export to PDF engine with Vaa Nanba branding & dedicated sub-report schemas
+  const handleExportPDF = (overrideType?: string) => {
+    try {
+      const doc = new jsPDF({
+        orientation: 'portrait',
+        unit: 'mm',
+        format: 'a4',
+      });
 
-    const csvContent = 'data:text/csv;charset=utf-8,' + csvHeader + csvRows.join('\n');
-    const encodedUri = encodeURI(csvContent);
-    const link = document.createElement('a');
-    link.setAttribute('href', encodedUri);
-    link.setAttribute('download', `GreenLeaf_Financial_Ledger_${new Date().toISOString().slice(0, 10)}.csv`);
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    addToast({
-      title: 'Financial Report Exported',
-      message: 'Itemized orders, bills, and payment breakdown saved as CSV.',
-      type: 'success',
-    });
+      const todayStr = new Date().toISOString().slice(0, 10);
+      const restaurantTitle = (settings.restaurantName || 'Vaa Nanba Restaurant').trim();
+      const currentRole = currentUser?.role?.toUpperCase() || 'ADMIN';
+      const currentUserTitle = currentUser?.name || 'Administrator';
+      const timeframeLabel =
+        reportsTimeframe === 'today'
+          ? "Today's Summary"
+          : reportsTimeframe === '7days'
+          ? 'Last 7 Days'
+          : reportsTimeframe === 'month'
+          ? 'This Month'
+          : 'All-Time Records';
+
+      // Decide report type
+      let rType = overrideType;
+      if (!rType) {
+        if (activeTab === 'reports') {
+          rType = reportsSubTab; // 'summary' | 'orders' | 'discounts' | 'cancellations' | 'expenses'
+        } else if (activeTab === 'food-reports') {
+          rType = 'food';
+        } else if (activeTab === 'stock') {
+          rType = 'stock';
+        } else if (activeTab === 'staff') {
+          rType = 'staff';
+        } else {
+          rType = 'summary';
+        }
+      }
+
+      // PDF Header Branding Function
+      const addHeader = (reportTitle: string) => {
+        // Dark emerald header box
+        doc.setFillColor(11, 59, 36); // #0B3B24
+        doc.rect(0, 0, 210, 28, 'F');
+
+        // Brand Name
+        doc.setFont('helvetica', 'bold');
+        doc.setFontSize(16);
+        doc.setTextColor(255, 255, 255);
+        doc.text(restaurantTitle.toUpperCase() + ' POS', 14, 12);
+
+        // Subtitle
+        doc.setFontSize(10);
+        doc.setFont('helvetica', 'normal');
+        doc.setTextColor(167, 243, 208); // #A7F3D0 emerald-200
+        doc.text(reportTitle.toUpperCase(), 14, 20);
+
+        // Right side metadata
+        doc.setFontSize(8);
+        doc.setTextColor(255, 255, 255);
+        doc.text(`Timeframe: ${timeframeLabel}`, 196, 11, { align: 'right' });
+        doc.text(
+          `Generated: ${new Date().toLocaleDateString('en-IN')} ${new Date().toLocaleTimeString('en-IN', {
+            hour: '2-digit',
+            minute: '2-digit',
+          })}`,
+          196,
+          17,
+          { align: 'right' }
+        );
+        doc.text(`User: ${currentUserTitle} (${currentRole})`, 196, 23, { align: 'right' });
+
+        // Sub-bar with Restaurant Contact & GST
+        doc.setFillColor(243, 250, 246); // #F3FAF6
+        doc.rect(0, 28, 210, 8, 'F');
+        doc.setFontSize(7.5);
+        doc.setFont('helvetica', 'normal');
+        doc.setTextColor(71, 85, 105);
+        const contactInfo = [
+          settings.phone ? `Phone: ${settings.phone}` : '',
+          settings.address ? `Address: ${settings.address}` : '',
+          settings.gstin ? `GSTIN: ${settings.gstin}` : '',
+        ]
+          .filter(Boolean)
+          .join('  |  ');
+        doc.text(contactInfo || 'Official Restaurant Management Ledger', 14, 33.5);
+      };
+
+      // Footer helper
+      const addFooter = (docInst: jsPDF) => {
+        const pageCount = (docInst as any).internal.getNumberOfPages();
+        for (let i = 1; i <= pageCount; i++) {
+          docInst.setPage(i);
+          docInst.setFontSize(7.5);
+          docInst.setTextColor(148, 163, 184); // slate-400
+          docInst.text(
+            `${restaurantTitle} POS  •  Confidential Financial Document  •  Page ${i} of ${pageCount}`,
+            105,
+            290,
+            { align: 'center' }
+          );
+        }
+      };
+
+      let fileName = `Vaa_Nanba_Report_${todayStr}.pdf`;
+
+      if (rType === 'summary') {
+        fileName = `Vaa_Nanba_Financial_Summary_Report_${todayStr}.pdf`;
+        addHeader('Executive Summary & Financial P&L Report');
+
+        // Summary metrics cards in table form
+        autoTable(doc, {
+          startY: 40,
+          theme: 'grid',
+          head: [['Gross Revenue', 'COGS / Stock Cost', 'Operating Expenses', 'Total Expenses', 'Net Profit', 'Settled Bills']],
+          body: [
+            [
+              formatINR(grossRevenue),
+              formatINR(totalStockExpenses),
+              formatINR(totalOperatingExpenses),
+              formatINR(totalAllExpenses),
+              formatINR(netProfit),
+              `${filteredPaidBills.length} Bills`,
+            ],
+          ],
+          headStyles: { fillColor: [16, 185, 129], textColor: [255, 255, 255], fontStyle: 'bold', fontSize: 8, halign: 'center' },
+          bodyStyles: { fontStyle: 'bold', fontSize: 9, halign: 'center', textColor: [15, 23, 42] },
+        });
+
+        // Itemized settled bills
+        const tableRows = filteredPaidBills.map((b) => {
+          const bOrders = orders.filter((o) => (b.orderIds || []).includes(o.id) || o.billId === b.id);
+          const itemsSummary =
+            bOrders
+              .flatMap((o) => (o.items || []).map((i) => `${i.quantity}x ${i.name}`))
+              .join(', ') || 'Dine-in Order';
+
+          const timeStr = b.paidAt
+            ? new Date(b.paidAt).toLocaleDateString('en-IN') +
+              ' ' +
+              new Date(b.paidAt).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })
+            : 'Paid';
+
+          return [
+            `#${b.id.slice(-6).toUpperCase()}`,
+            b.tableName || 'Counter',
+            b.customerName || 'Guest',
+            itemsSummary.length > 35 ? itemsSummary.slice(0, 32) + '...' : itemsSummary,
+            b.paymentMode || 'Cash',
+            formatINR(b.subtotal),
+            b.discountAmount ? `- ${formatINR(b.discountAmount)}` : '0',
+            formatINR(b.taxAmount),
+            formatINR(b.total),
+            timeStr,
+          ];
+        });
+
+        autoTable(doc, {
+          startY: (doc as any).lastAutoTable.finalY + 8,
+          theme: 'striped',
+          head: [['Bill #', 'Table', 'Customer', 'Items Summary', 'Mode', 'Subtotal', 'Discount', 'GST', 'Total', 'Paid At']],
+          body: tableRows.length > 0 ? tableRows : [['-', '-', 'No settled bills found for this timeframe', '-', '-', '-', '-', '-', '-', '-']],
+          headStyles: { fillColor: [11, 59, 36], textColor: [255, 255, 255], fontStyle: 'bold', fontSize: 7.5 },
+          bodyStyles: { fontSize: 7, textColor: [30, 41, 59] },
+          alternateRowStyles: { fillColor: [248, 250, 252] },
+        });
+      } else if (rType === 'orders') {
+        fileName = `Vaa_Nanba_Orders_Report_${todayStr}.pdf`;
+        addHeader('Orders & Kitchen Tickets Report');
+
+        const activeOrderList = orders.filter((o) => filterByTimeframe(o.createdAt));
+        const pendingCount = activeOrderList.filter((o) => o.status === 'Pending').length;
+        const prepCount = activeOrderList.filter((o) => o.status === 'Preparing').length;
+        const readyCount = activeOrderList.filter((o) => o.status === 'Ready').length;
+        const delivCount = activeOrderList.filter((o) => o.status === 'Delivered').length;
+        const cancCount = activeOrderList.filter((o) => o.status === 'Cancelled').length;
+
+        autoTable(doc, {
+          startY: 40,
+          theme: 'grid',
+          head: [['Total Orders', 'Pending', 'Preparing', 'Ready', 'Delivered', 'Cancelled']],
+          body: [
+            [
+              `${activeOrderList.length} Orders`,
+              `${pendingCount}`,
+              `${prepCount}`,
+              `${readyCount}`,
+              `${delivCount}`,
+              `${cancCount}`,
+            ],
+          ],
+          headStyles: { fillColor: [16, 185, 129], textColor: [255, 255, 255], fontStyle: 'bold', fontSize: 8, halign: 'center' },
+          bodyStyles: { fontStyle: 'bold', fontSize: 9, halign: 'center', textColor: [15, 23, 42] },
+        });
+
+        const orderRows = activeOrderList.map((o) => {
+          const tName = tables.find((t) => t.id === o.tableId)?.name || o.tableName || 'Table';
+          const itemsStr = (o.items || []).map((i) => `${i.quantity}x ${i.name}`).join(', ');
+          const totalVal = (o.items || []).reduce((s, i) => s + i.price * i.quantity, 0);
+          const timeStr = o.createdAt
+            ? new Date(o.createdAt).toLocaleDateString('en-IN') +
+              ' ' +
+              new Date(o.createdAt).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })
+            : '-';
+
+          return [
+            `#${o.orderNumber}`,
+            tName,
+            itemsStr.length > 45 ? itemsStr.slice(0, 42) + '...' : itemsStr,
+            formatINR(totalVal),
+            o.status,
+            o.customerName || 'Guest',
+            timeStr,
+          ];
+        });
+
+        autoTable(doc, {
+          startY: (doc as any).lastAutoTable.finalY + 8,
+          theme: 'striped',
+          head: [['Order #', 'Table', 'Dishes Ordered', 'Amount', 'Status', 'Customer', 'Placed At']],
+          body: orderRows.length > 0 ? orderRows : [['-', '-', 'No orders logged in this timeframe', '-', '-', '-', '-']],
+          headStyles: { fillColor: [11, 59, 36], textColor: [255, 255, 255], fontStyle: 'bold', fontSize: 7.5 },
+          bodyStyles: { fontSize: 7, textColor: [30, 41, 59] },
+          alternateRowStyles: { fillColor: [248, 250, 252] },
+        });
+      } else if (rType === 'discounts') {
+        fileName = `Vaa_Nanba_Discounts_Audit_Report_${todayStr}.pdf`;
+        addHeader('Customer Discounts & Authorizations Audit Report');
+
+        autoTable(doc, {
+          startY: 40,
+          theme: 'grid',
+          head: [['Total Discounts Given', 'Discounted Bills Count', 'Average Discount / Bill', 'Timeframe Filter']],
+          body: [
+            [
+              formatINR(totalDiscountsGiven),
+              `${filteredDiscountedPayments.length} Bills`,
+              formatINR(
+                filteredDiscountedPayments.length > 0
+                  ? Math.round(totalDiscountsGiven / filteredDiscountedPayments.length)
+                  : 0
+              ),
+              timeframeLabel,
+            ],
+          ],
+          headStyles: { fillColor: [217, 119, 6], textColor: [255, 255, 255], fontStyle: 'bold', fontSize: 8, halign: 'center' },
+          bodyStyles: { fontStyle: 'bold', fontSize: 9, halign: 'center', textColor: [15, 23, 42] },
+        });
+
+        const discountRows = filteredDiscountedPayments.map((p) => {
+          const matchingBill = bills.find((b) => b.id === p.billId || b.id === p.id);
+          const timeStr = p.timestamp
+            ? new Date(p.timestamp).toLocaleDateString('en-IN') +
+              ' ' +
+              new Date(p.timestamp).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })
+            : '-';
+
+          return [
+            `#${(p.billId || p.id).slice(-6).toUpperCase()}`,
+            matchingBill?.tableName || 'Table / Counter',
+            p.customerName || matchingBill?.customerName || 'Valued Guest',
+            formatINR(p.amount),
+            `- ${formatINR(p.discountAmount || 0)}`,
+            p.discountAuthorizedBy || 'Admin / Owner',
+            p.discountReason || 'Authorized Discount',
+            timeStr,
+          ];
+        });
+
+        autoTable(doc, {
+          startY: (doc as any).lastAutoTable.finalY + 8,
+          theme: 'striped',
+          head: [['Bill #', 'Table', 'Customer', 'Final Paid', 'Discount Given', 'Authorized By', 'Approval Reason', 'Date & Time']],
+          body: discountRows.length > 0 ? discountRows : [['-', '-', 'No discounts recorded for this period', '-', '-', '-', '-', '-']],
+          headStyles: { fillColor: [180, 83, 9], textColor: [255, 255, 255], fontStyle: 'bold', fontSize: 7.5 },
+          bodyStyles: { fontSize: 7, textColor: [30, 41, 59] },
+          alternateRowStyles: { fillColor: [254, 243, 199] },
+        });
+      } else if (rType === 'cancellations') {
+        fileName = `Vaa_Nanba_Cancellations_Audit_Report_${todayStr}.pdf`;
+        addHeader('Void Orders & Item Cancellations Audit Report');
+
+        autoTable(doc, {
+          startY: 40,
+          theme: 'grid',
+          head: [['Total Void Incidents', 'Total Revenue Voided', 'Timeframe Filter', 'Security Policy']],
+          body: [
+            [
+              `${filteredCancellations.length} Void Records`,
+              formatINR(totalVoidedAmount),
+              timeframeLabel,
+              'Cashier / Admin Authorized Only',
+            ],
+          ],
+          headStyles: { fillColor: [225, 29, 72], textColor: [255, 255, 255], fontStyle: 'bold', fontSize: 8, halign: 'center' },
+          bodyStyles: { fontStyle: 'bold', fontSize: 9, halign: 'center', textColor: [15, 23, 42] },
+        });
+
+        const cancelRows = filteredCancellations.map((c) => {
+          const timeStr = c.cancelledAt
+            ? new Date(c.cancelledAt).toLocaleDateString('en-IN') +
+              ' ' +
+              new Date(c.cancelledAt).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })
+            : '-';
+
+          const itemDesc =
+            c.type === 'full_order'
+              ? `Full Order #${c.orderNumber} (${c.items.length} items)`
+              : (c.items || []).map((it) => `${it.quantity}x ${it.name}`).join(', ') || 'Voided Dish';
+
+          return [
+            `#${c.id.slice(-6).toUpperCase()}`,
+            `#${c.orderNumber}`,
+            c.type === 'full_order' ? 'Full Order' : 'Specific Dish',
+            itemDesc,
+            formatINR(c.totalAmount),
+            c.reason,
+            c.cancelledBy || 'Cashier',
+            timeStr,
+          ];
+        });
+
+        autoTable(doc, {
+          startY: (doc as any).lastAutoTable.finalY + 8,
+          theme: 'striped',
+          head: [['Void ID', 'Order #', 'Void Type', 'Items Voided', 'Amount Lost', 'Cancellation Reason', 'Cancelled By', 'Time']],
+          body: cancelRows.length > 0 ? cancelRows : [['-', '-', 'No cancellations or voids recorded in this timeframe', '-', '-', '-', '-', '-']],
+          headStyles: { fillColor: [159, 18, 57], textColor: [255, 255, 255], fontStyle: 'bold', fontSize: 7.5 },
+          bodyStyles: { fontSize: 7, textColor: [30, 41, 59] },
+          alternateRowStyles: { fillColor: [255, 241, 242] },
+        });
+      } else if (rType === 'expenses') {
+        fileName = `Vaa_Nanba_Expenses_Report_${todayStr}.pdf`;
+        addHeader('Itemized Operating Expenses Report');
+
+        autoTable(doc, {
+          startY: 40,
+          theme: 'grid',
+          head: [['Total Operating Expenses', 'Expense Entries', 'Timeframe Filter', 'Category Breadth']],
+          body: [
+            [
+              formatINR(totalOperatingExpenses),
+              `${filteredExpenses.length} Records`,
+              timeframeLabel,
+              `${new Set(filteredExpenses.map((e) => e.category)).size} Categories`,
+            ],
+          ],
+          headStyles: { fillColor: [234, 88, 12], textColor: [255, 255, 255], fontStyle: 'bold', fontSize: 8, halign: 'center' },
+          bodyStyles: { fontStyle: 'bold', fontSize: 9, halign: 'center', textColor: [15, 23, 42] },
+        });
+
+        const expenseRows = filteredExpenses.map((e) => {
+          const dateStr = e.date ? new Date(e.date).toLocaleDateString('en-IN') : '-';
+          return [
+            dateStr,
+            e.category,
+            e.title + (e.notes ? ` (${e.notes})` : ''),
+            e.paymentMode,
+            e.recordedBy || 'Admin',
+            formatINR(e.amount),
+          ];
+        });
+
+        autoTable(doc, {
+          startY: (doc as any).lastAutoTable.finalY + 8,
+          theme: 'striped',
+          head: [['Date', 'Category', 'Description', 'Payment Method', 'Logged By', 'Amount']],
+          body: expenseRows.length > 0 ? expenseRows : [['-', 'No expenses logged for this timeframe', '-', '-', '-', '-']],
+          headStyles: { fillColor: [154, 52, 18], textColor: [255, 255, 255], fontStyle: 'bold', fontSize: 7.5 },
+          bodyStyles: { fontSize: 7, textColor: [30, 41, 59] },
+          alternateRowStyles: { fillColor: [255, 247, 237] },
+        });
+      } else if (rType === 'food') {
+        fileName = `Vaa_Nanba_Food_Analytics_Report_${todayStr}.pdf`;
+        addHeader('Food Menu & Kitchen Analytics Report');
+
+        autoTable(doc, {
+          startY: 40,
+          theme: 'grid',
+          head: [['Total Portions Prepared', 'Dishes in Catalog', 'Top Selling Dish', 'Timeframe Filter']],
+          body: [
+            [
+              `${totalFoodPortionsSold} Portions`,
+              `${menu.length} Dishes`,
+              topSellingDishes[0]?.name || 'N/A',
+              timeframeLabel,
+            ],
+          ],
+          headStyles: { fillColor: [16, 185, 129], textColor: [255, 255, 255], fontStyle: 'bold', fontSize: 8, halign: 'center' },
+          bodyStyles: { fontStyle: 'bold', fontSize: 9, halign: 'center', textColor: [15, 23, 42] },
+        });
+
+        const foodRows = sortedFoodItems.map((f) => {
+          const mItem = menu.find((m) => m.name === f.name);
+          return [
+            f.name,
+            f.category,
+            formatINR(mItem?.price || 0),
+            `${f.quantity} portions`,
+            formatINR(f.revenue),
+            f.isVeg ? 'Vegetarian' : 'Non-Vegetarian',
+          ];
+        });
+
+        autoTable(doc, {
+          startY: (doc as any).lastAutoTable.finalY + 8,
+          theme: 'striped',
+          head: [['Dish Name', 'Category', 'Menu Price', 'Portions Sold', 'Total Revenue Generated', 'Diet Type']],
+          body: foodRows.length > 0 ? foodRows : [['-', 'No food portions sold yet', '-', '-', '-', '-']],
+          headStyles: { fillColor: [11, 59, 36], textColor: [255, 255, 255], fontStyle: 'bold', fontSize: 7.5 },
+          bodyStyles: { fontSize: 7, textColor: [30, 41, 59] },
+          alternateRowStyles: { fillColor: [248, 250, 252] },
+        });
+      } else if (rType === 'stock') {
+        fileName = `Vaa_Nanba_Inventory_Report_${todayStr}.pdf`;
+        addHeader('Stock & Kitchen Inventory Report');
+
+        const totalValue = stock.reduce((s, i) => s + (i.quantity * (i.unitPrice || 0)), 0);
+        const lowCount = stock.filter((i) => i.quantity <= i.alertLevel).length;
+
+        autoTable(doc, {
+          startY: 40,
+          theme: 'grid',
+          head: [['Total Ingredients', 'Low Stock Alerts', 'Total Inventory Value', 'Stock Auto-Deduct']],
+          body: [
+            [
+              `${stock.length} Items`,
+              `${lowCount} Items Alerting`,
+              formatINR(totalValue),
+              settings.autoDeductStock ? 'Enabled' : 'Disabled',
+            ],
+          ],
+          headStyles: { fillColor: [2, 132, 199], textColor: [255, 255, 255], fontStyle: 'bold', fontSize: 8, halign: 'center' },
+          bodyStyles: { fontStyle: 'bold', fontSize: 9, halign: 'center', textColor: [15, 23, 42] },
+        });
+
+        const stockRows = stock.map((s) => {
+          const isLow = s.quantity <= s.alertLevel;
+          const val = s.quantity * (s.unitPrice || 0);
+          return [
+            s.name,
+            s.category,
+            `${s.quantity} ${s.unit}`,
+            `${s.alertLevel} ${s.unit}`,
+            formatINR(s.unitPrice || 0),
+            formatINR(val),
+            isLow ? 'LOW STOCK ALERT' : 'Normal',
+          ];
+        });
+
+        autoTable(doc, {
+          startY: (doc as any).lastAutoTable.finalY + 8,
+          theme: 'striped',
+          head: [['Ingredient Name', 'Category', 'Current Quantity', 'Min Alert Level', 'Unit Price', 'Total Value', 'Status']],
+          body: stockRows.length > 0 ? stockRows : [['-', 'No stock items loaded', '-', '-', '-', '-', '-']],
+          headStyles: { fillColor: [3, 105, 161], textColor: [255, 255, 255], fontStyle: 'bold', fontSize: 7.5 },
+          bodyStyles: { fontSize: 7, textColor: [30, 41, 59] },
+          alternateRowStyles: { fillColor: [240, 249, 255] },
+        });
+      }
+
+      addFooter(doc);
+      doc.save(fileName);
+
+      addToast({
+        title: 'PDF Report Exported',
+        message: `${fileName} downloaded successfully with Vaa Nanba branding.`,
+        type: 'success',
+      });
+    } catch (err: any) {
+      console.error('PDF generation error:', err);
+      addToast({
+        title: 'PDF Export Error',
+        message: 'Could not generate PDF: ' + (err?.message || 'Unknown error'),
+        type: 'error',
+      });
+    }
   };
 
   // Timeframe filtering helper for reports
@@ -447,13 +974,19 @@ export const AdminView: React.FC = () => {
   const filteredPaidBills = bills.filter((b) => b.status === 'Paid' && filterByTimeframe(b.paidAt));
   const filteredExpenses = expenses.filter((e) => filterByTimeframe(e.date));
   const filteredRestocks = restockRecords.filter((r) => filterByTimeframe(r.timestamp));
+  const filteredCancellations = (cancellations || []).filter((c) => filterByTimeframe(c.cancelledAt));
+  const filteredDiscountedPayments = filteredPayments.filter((p) => (Number(p.discountAmount) || 0) > 0);
 
   // Financial KPIs
   const grossRevenue = filteredPayments.reduce((sum, p) => sum + p.amount, 0);
+  const totalDiscountsGiven = filteredDiscountedPayments.reduce((s, p) => s + (Number(p.discountAmount) || 0), 0);
+  const totalVoidedAmount = filteredCancellations.reduce((s, c) => s + (Number(c.totalAmount) || 0), 0);
   const cashTotal = filteredPayments.filter((p) => p.paymentMode === 'Cash').reduce((s, p) => s + p.amount, 0);
   const cashCount = filteredPayments.filter((p) => p.paymentMode === 'Cash').length;
   const upiTotal = filteredPayments.filter((p) => p.paymentMode === 'UPI').reduce((s, p) => s + p.amount, 0);
   const upiCount = filteredPayments.filter((p) => p.paymentMode === 'UPI').length;
+  const splitTotal = filteredPayments.filter((p) => p.paymentMode === 'Cash & UPI' || p.paymentMode === 'Split').reduce((s, p) => s + p.amount, 0);
+  const splitCount = filteredPayments.filter((p) => p.paymentMode === 'Cash & UPI' || p.paymentMode === 'Split').length;
   const cardTotal = filteredPayments.filter((p) => p.paymentMode === 'Card').reduce((s, p) => s + p.amount, 0);
   const cardCount = filteredPayments.filter((p) => p.paymentMode === 'Card').length;
 
@@ -607,7 +1140,7 @@ export const AdminView: React.FC = () => {
               <div className="flex items-center justify-between pb-4 border-b border-slate-100">
                 <div className="flex items-center gap-2.5">
                   <Sprout className="w-6 h-6 text-emerald-600" />
-                  <span className="font-bold text-sm text-slate-900">Green Leaf</span>
+                  <span className="font-bold text-sm text-slate-900">Vaa Nanba</span>
                 </div>
                 <button
                   onClick={() => setMobileSidebarOpen(false)}
@@ -1196,7 +1729,7 @@ export const AdminView: React.FC = () => {
                       Load Starter Menu (9 Dishes)
                     </Button>
                     <Button variant="outline" size="sm" onClick={() => setShowAddMenuModal(true)} leftIcon={<Plus className="w-4 h-4" />}>
-                      + Add New Dish
+                      Add New Dish
                     </Button>
                   </div>
                 </div>
@@ -1250,21 +1783,31 @@ export const AdminView: React.FC = () => {
                             <span className="text-slate-600 font-medium">Available</span>
                           </label>
 
-                          <button
-                            onClick={() => {
-                              if (confirm(`Delete ${item.name} from menu?`)) {
-                                deleteMenuItem(item.id);
-                                addToast({
-                                  title: 'Item Deleted',
-                                  message: `${item.name} was removed from the menu.`,
-                                  type: 'info',
-                                });
-                              }
-                            }}
-                            className="text-rose-500 hover:text-rose-700 p-1"
-                          >
-                            <Trash2 className="w-4 h-4" />
-                          </button>
+                          <div className="flex items-center gap-1">
+                            <button
+                              onClick={() => handleOpenEditMenu(item)}
+                              className="p-1.5 text-slate-600 hover:text-emerald-700 hover:bg-emerald-50 rounded-lg transition-colors cursor-pointer"
+                              title={`Edit ${item.name} details & price`}
+                            >
+                              <Edit className="w-4 h-4" />
+                            </button>
+                            <button
+                              onClick={() => {
+                                if (confirm(`Delete ${item.name} from menu?`)) {
+                                  deleteMenuItem(item.id);
+                                  addToast({
+                                    title: 'Item Deleted',
+                                    message: `${item.name} was removed from the menu.`,
+                                    type: 'info',
+                                  });
+                                }
+                              }}
+                              className="p-1.5 text-rose-500 hover:text-rose-700 hover:bg-rose-50 rounded-lg transition-colors cursor-pointer"
+                              title={`Delete ${item.name}`}
+                            >
+                              <Trash2 className="w-4 h-4" />
+                            </button>
+                          </div>
                         </div>
                       </div>
                     ))}
@@ -1298,10 +1841,10 @@ export const AdminView: React.FC = () => {
                 <Button
                   variant="outline"
                   size="sm"
-                  onClick={handleExportCSV}
-                  leftIcon={<Download className="w-4 h-4" />}
+                  onClick={() => handleExportPDF('orders')}
+                  leftIcon={<Download className="w-4 h-4 text-emerald-600" />}
                 >
-                  Export CSV
+                  Export Orders (PDF)
                 </Button>
               </div>
 
@@ -1393,10 +1936,10 @@ export const AdminView: React.FC = () => {
                   <Button
                     variant="outline"
                     size="sm"
-                    onClick={handleExportCSV}
-                    leftIcon={<Download className="w-4 h-4" />}
+                    onClick={() => handleExportPDF('food')}
+                    leftIcon={<Download className="w-4 h-4 text-emerald-600" />}
                   >
-                    Export Food Report (CSV)
+                    Export Food Report (PDF)
                   </Button>
                 </div>
               </div>
@@ -1653,7 +2196,7 @@ export const AdminView: React.FC = () => {
                     onClick={handleOpenCreateTable}
                     leftIcon={<Plus className="w-4 h-4" />}
                   >
-                    + Create New Table
+                    Create New Table
                   </Button>
                 </div>
               </div>
@@ -1923,193 +2466,426 @@ export const AdminView: React.FC = () => {
                 </div>
               </div>
 
-              {/* Action Toolbar & Filters */}
-              <div className="bg-white p-4 rounded-2xl border border-slate-200/90 shadow-xs flex flex-col md:flex-row items-center justify-between gap-3">
-                <div className="flex flex-wrap items-center gap-2 w-full md:w-auto">
-                  <div className="relative flex-1 sm:w-64">
-                    <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
-                    <input
-                      type="text"
-                      placeholder="Search ingredients..."
-                      value={stockSearchQuery}
-                      onChange={(e) => setStockSearchQuery(e.target.value)}
-                      className="w-full pl-9 pr-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium text-slate-900 placeholder:text-slate-400 focus:outline-emerald-600"
-                    />
-                  </div>
+              {/* Stock Sub-Tab Switcher: Inventory vs Consumption */}
+              <div className="flex items-center gap-2 p-1.5 bg-slate-100/90 rounded-2xl border border-slate-200/80 w-fit">
+                <button
+                  onClick={() => setStockSubTab('inventory')}
+                  className={`px-4 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-2 cursor-pointer ${
+                    stockSubTab === 'inventory'
+                      ? 'bg-white text-slate-900 shadow-sm'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  <Boxes className="w-4 h-4 text-emerald-600" />
+                  <span>Current Inventory &amp; Levels</span>
+                  <span className="px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 text-[10px] font-mono">
+                    {stock.length}
+                  </span>
+                </button>
 
-                  <select
-                    value={stockCategoryFilter}
-                    onChange={(e) => setStockCategoryFilter(e.target.value)}
-                    className="p-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-700 cursor-pointer"
-                  >
-                    <option value="All">All Categories ({stock.length})</option>
-                    <option value="Vegetables">Vegetables</option>
-                    <option value="Dairy">Dairy</option>
-                    <option value="Meat">Meat</option>
-                    <option value="Grains">Grains</option>
-                    <option value="Spices">Spices</option>
-                    <option value="Others">Others</option>
-                  </select>
-                </div>
-
-                <div className="flex items-center gap-2 w-full md:w-auto justify-end">
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={loadStarterStock}
-                    leftIcon={<Sparkle className="w-3.5 h-3.5 text-amber-500" />}
-                  >
-                    Load Essential Stock
-                  </Button>
-                  <Button
-                    variant="primary"
-                    size="sm"
-                    onClick={() => setShowAddStockModal(true)}
-                    leftIcon={<Plus className="w-4 h-4" />}
-                  >
-                    + Add Ingredient
-                  </Button>
-                </div>
+                <button
+                  onClick={() => setStockSubTab('consumption')}
+                  className={`px-4 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-2 cursor-pointer ${
+                    stockSubTab === 'consumption'
+                      ? 'bg-white text-slate-900 shadow-sm'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  <UtensilsCrossed className="w-4 h-4 text-amber-600" />
+                  <span>Stock Consumption &amp; Kitchen Usage Logs</span>
+                  <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 text-[10px] font-mono font-black">
+                    {consumptions.length}
+                  </span>
+                </button>
               </div>
 
-              {/* Stock Items Table */}
-              {stock.length === 0 ? (
-                <div className="bg-white rounded-3xl p-10 border border-slate-200/90 text-center space-y-4 shadow-xs">
-                  <div className="w-16 h-16 rounded-2xl bg-emerald-50 border border-emerald-200 flex items-center justify-center text-emerald-600 mx-auto">
-                    <Boxes className="w-8 h-8" />
-                  </div>
-                  <div>
-                    <h3 className="text-base font-bold text-slate-900">No Stock Items in Kitchen</h3>
-                    <p className="text-xs text-slate-500 mt-1 max-w-sm mx-auto">
-                      Add ingredients with unit prices and threshold levels, or click below to load essential kitchen ingredients automatically.
-                    </p>
-                  </div>
-                  <div className="flex justify-center gap-3 pt-2">
-                    <Button variant="primary" size="sm" onClick={loadStarterStock} leftIcon={<Sparkle className="w-4 h-4" />}>
-                      Load Essential Ingredients
-                    </Button>
-                    <Button variant="outline" size="sm" onClick={() => setShowAddStockModal(true)} leftIcon={<Plus className="w-4 h-4" />}>
-                      + Add Stock Item
-                    </Button>
-                  </div>
-                </div>
-              ) : (
-                <div className="bg-white rounded-2xl border border-slate-200/90 shadow-xs overflow-hidden">
-                  <div className="overflow-x-auto">
-                    <table className="w-full text-left text-xs">
-                      <thead className="bg-slate-50/90 border-b border-slate-200 text-slate-500 font-bold">
-                        <tr>
-                          <th className="py-3.5 px-4">Ingredient Name</th>
-                          <th className="py-3.5 px-4">Category</th>
-                          <th className="py-3.5 px-4 text-center">Available Stock</th>
-                          <th className="py-3.5 px-4 text-center">Alert Level</th>
-                          <th className="py-3.5 px-4 text-right">Unit Cost</th>
-                          <th className="py-3.5 px-4 text-right">Total Value</th>
-                          <th className="py-3.5 px-4 text-center">Status</th>
-                          <th className="py-3.5 px-4 text-right">Actions</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-slate-100 font-medium">
-                        {stock
-                          .filter((item) => {
-                            if (stockCategoryFilter !== 'All' && item.category !== stockCategoryFilter) return false;
-                            if (stockSearchQuery && !item.name.toLowerCase().includes(stockSearchQuery.toLowerCase())) return false;
-                            return true;
-                          })
-                          .map((stk) => {
-                            const isLow = stk.quantity <= stk.alertLevel;
-                            const isOut = stk.quantity <= 0;
-                            const unitPrice = stk.unitPrice || 0;
-                            const totalVal = (stk.quantity * unitPrice);
+              {/* VIEW A: INVENTORY & STOCK LEVELS */}
+              {stockSubTab === 'inventory' && (
+                <div className="space-y-4">
+                  {/* Action Toolbar & Filters */}
+                  <div className="bg-white p-4 rounded-2xl border border-slate-200/90 shadow-xs flex flex-col md:flex-row items-center justify-between gap-3">
+                    <div className="flex flex-wrap items-center gap-2 w-full md:w-auto">
+                      <div className="relative flex-1 sm:w-64">
+                        <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+                        <input
+                          type="text"
+                          placeholder="Search ingredients..."
+                          value={stockSearchQuery}
+                          onChange={(e) => setStockSearchQuery(e.target.value)}
+                          className="w-full pl-9 pr-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium text-slate-900 placeholder:text-slate-400 focus:outline-emerald-600"
+                        />
+                      </div>
 
-                            return (
-                              <tr key={stk.id} className="hover:bg-slate-50/70 transition-colors">
-                                <td className="py-3 px-4">
-                                  <div className="flex items-center gap-3">
-                                    <img
-                                      src={stk.image || 'https://images.unsplash.com/photo-1596040033229-a9821ebd058d?auto=format&fit=crop&w=200&q=80'}
-                                      alt={stk.name}
-                                      className="w-10 h-10 rounded-xl object-cover border border-slate-200 shadow-2xs shrink-0"
-                                    />
-                                    <div>
-                                      <p className="font-bold text-slate-900 text-xs">{stk.name}</p>
-                                      <span className="text-[10px] text-slate-400 font-mono">
-                                        Last updated: {stk.lastUpdated ? formatTimeFromIso(stk.lastUpdated) : 'Recently'}
-                                      </span>
-                                    </div>
-                                  </div>
-                                </td>
-                                <td className="py-3 px-4">
-                                  <span className="px-2.5 py-1 rounded-lg bg-slate-100 text-slate-700 font-semibold text-[11px]">
-                                    {stk.category}
-                                  </span>
-                                </td>
-                                <td className="py-3 px-4 text-center">
-                                  <span className="font-black text-slate-900 text-sm">
-                                    {stk.quantity}
-                                  </span>{' '}
-                                  <span className="text-[11px] text-slate-500 font-bold">{stk.unit}</span>
-                                </td>
-                                <td className="py-3 px-4 text-center text-slate-500">
-                                  {stk.alertLevel} {stk.unit}
-                                </td>
-                                <td className="py-3 px-4 text-right font-semibold text-slate-700">
-                                  {unitPrice > 0 ? (
-                                    <span>{formatINR(unitPrice)}<span className="text-[10px] text-slate-400 font-normal">/{stk.unit}</span></span>
-                                  ) : (
-                                    <span className="text-slate-400 italic text-[11px]">₹0</span>
-                                  )}
-                                </td>
-                                <td className="py-3 px-4 text-right font-bold text-slate-900">
-                                  {formatINR(totalVal)}
-                                </td>
-                                <td className="py-3 px-4 text-center">
-                                  {isOut ? (
-                                    <span className="px-2.5 py-1 rounded-full text-[10px] font-bold bg-rose-100 text-rose-800 border border-rose-200">
-                                      Out of Stock
-                                    </span>
-                                  ) : isLow ? (
-                                    <span className="px-2.5 py-1 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800 border border-amber-200 animate-pulse">
-                                      Low Stock
-                                    </span>
-                                  ) : (
-                                    <span className="px-2.5 py-1 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-200">
-                                      In Stock
-                                    </span>
-                                  )}
-                                </td>
-                                <td className="py-3 px-4 text-right">
-                                  <div className="flex items-center justify-end gap-1.5">
-                                    <button
-                                      onClick={() => handleOpenRestockModal(stk)}
-                                      className="px-2.5 py-1 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 hover:text-emerald-800 rounded-lg font-bold text-xs transition-colors flex items-center gap-1 cursor-pointer border border-emerald-200/60"
-                                      title={`Restock ${stk.name}`}
-                                    >
-                                      <Plus className="w-3 h-3" />
-                                      <span>Restock</span>
-                                    </button>
-                                    <button
-                                      onClick={() => handleOpenEditStock(stk)}
-                                      className="p-1.5 text-slate-600 hover:text-slate-900 hover:bg-slate-100 rounded-lg transition-colors cursor-pointer"
-                                      title={`Edit ${stk.name}`}
-                                    >
-                                      <Edit className="w-3.5 h-3.5" />
-                                    </button>
-                                    <button
-                                      onClick={() => setStockToDelete(stk)}
-                                      className="p-1.5 text-rose-500 hover:text-rose-700 hover:bg-rose-50 rounded-lg transition-colors cursor-pointer"
-                                      title={`Delete ${stk.name}`}
-                                    >
-                                      <Trash2 className="w-3.5 h-3.5" />
-                                    </button>
-                                  </div>
-                                </td>
-                              </tr>
-                            );
-                          })}
-                      </tbody>
-                    </table>
+                      <select
+                        value={stockCategoryFilter}
+                        onChange={(e) => setStockCategoryFilter(e.target.value)}
+                        className="p-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-700 cursor-pointer"
+                      >
+                        <option value="All">All Categories ({stock.length})</option>
+                        <option value="Vegetables">Vegetables</option>
+                        <option value="Dairy">Dairy</option>
+                        <option value="Meat">Meat</option>
+                        <option value="Grains">Grains</option>
+                        <option value="Spices">Spices</option>
+                        <option value="Others">Others</option>
+                      </select>
+                    </div>
+
+                    <div className="flex items-center gap-2 w-full md:w-auto justify-end">
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() => handleOpenConsumeModal()}
+                        leftIcon={<UtensilsCrossed className="w-3.5 h-3.5 text-amber-600" />}
+                      >
+                        Log Usage
+                      </Button>
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={loadStarterStock}
+                        leftIcon={<Sparkle className="w-3.5 h-3.5 text-amber-500" />}
+                      >
+                        Load Essential Stock
+                      </Button>
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() => handleExportPDF('stock')}
+                        leftIcon={<Download className="w-4 h-4 text-emerald-600" />}
+                      >
+                        Export Stock (PDF)
+                      </Button>
+                      <Button
+                        variant="primary"
+                        size="sm"
+                        onClick={() => setShowAddStockModal(true)}
+                        leftIcon={<Plus className="w-4 h-4" />}
+                      >
+                        Add Ingredient
+                      </Button>
+                    </div>
                   </div>
+
+                  {/* Stock Items Table */}
+                  {stock.length === 0 ? (
+                    <div className="bg-white rounded-3xl p-10 border border-slate-200/90 text-center space-y-4 shadow-xs">
+                      <div className="w-16 h-16 rounded-2xl bg-emerald-50 border border-emerald-200 flex items-center justify-center text-emerald-600 mx-auto">
+                        <Boxes className="w-8 h-8" />
+                      </div>
+                      <div>
+                        <h3 className="text-base font-bold text-slate-900">No Stock Items in Kitchen</h3>
+                        <p className="text-xs text-slate-500 mt-1 max-w-sm mx-auto">
+                          Add ingredients with unit prices and threshold levels, or click below to load essential kitchen ingredients automatically.
+                        </p>
+                      </div>
+                      <div className="flex justify-center gap-3 pt-2">
+                        <Button variant="primary" size="sm" onClick={loadStarterStock} leftIcon={<Sparkle className="w-4 h-4" />}>
+                          Load Essential Ingredients
+                        </Button>
+                        <Button variant="outline" size="sm" onClick={() => setShowAddStockModal(true)} leftIcon={<Plus className="w-4 h-4" />}>
+                          Add Stock Item
+                        </Button>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="bg-white rounded-2xl border border-slate-200/90 shadow-xs overflow-hidden">
+                      <div className="overflow-x-auto">
+                        <table className="w-full text-left text-xs">
+                          <thead className="bg-slate-50/90 border-b border-slate-200 text-slate-500 font-bold">
+                            <tr>
+                              <th className="py-3.5 px-4">Ingredient Name</th>
+                              <th className="py-3.5 px-4">Category</th>
+                              <th className="py-3.5 px-4 text-center">Available Stock</th>
+                              <th className="py-3.5 px-4 text-center">Alert Level</th>
+                              <th className="py-3.5 px-4 text-right">Unit Cost</th>
+                              <th className="py-3.5 px-4 text-right">Total Value</th>
+                              <th className="py-3.5 px-4 text-center">Status</th>
+                              <th className="py-3.5 px-4 text-right">Actions</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-slate-100 font-medium">
+                            {stock
+                              .filter((item) => {
+                                if (stockCategoryFilter !== 'All' && item.category !== stockCategoryFilter) return false;
+                                if (stockSearchQuery && !item.name.toLowerCase().includes(stockSearchQuery.toLowerCase())) return false;
+                                return true;
+                              })
+                              .map((stk) => {
+                                const isLow = stk.quantity <= stk.alertLevel;
+                                const isOut = stk.quantity <= 0;
+                                const unitPrice = stk.unitPrice || 0;
+                                const totalVal = (stk.quantity * unitPrice);
+
+                                return (
+                                  <tr key={stk.id} className="hover:bg-slate-50/70 transition-colors">
+                                    <td className="py-3 px-4">
+                                      <div className="flex items-center gap-3">
+                                        <img
+                                          src={stk.image || 'https://images.unsplash.com/photo-1596040033229-a9821ebd058d?auto=format&fit=crop&w=200&q=80'}
+                                          alt={stk.name}
+                                          className="w-10 h-10 rounded-xl object-cover border border-slate-200 shadow-2xs shrink-0"
+                                        />
+                                        <div>
+                                          <p className="font-bold text-slate-900 text-xs">{stk.name}</p>
+                                          <span className="text-[10px] text-slate-400 font-mono">
+                                            Last updated: {stk.lastUpdated ? formatTimeFromIso(stk.lastUpdated) : 'Recently'}
+                                          </span>
+                                        </div>
+                                      </div>
+                                    </td>
+                                    <td className="py-3 px-4">
+                                      <span className="px-2.5 py-1 rounded-lg bg-slate-100 text-slate-700 font-semibold text-[11px]">
+                                        {stk.category}
+                                      </span>
+                                    </td>
+                                    <td className="py-3 px-4 text-center">
+                                      <span className="font-black text-slate-900 text-sm">
+                                        {stk.quantity}
+                                      </span>{' '}
+                                      <span className="text-[11px] text-slate-500 font-bold">{stk.unit}</span>
+                                    </td>
+                                    <td className="py-3 px-4 text-center text-slate-500">
+                                      {stk.alertLevel} {stk.unit}
+                                    </td>
+                                    <td className="py-3 px-4 text-right font-semibold text-slate-700">
+                                      {unitPrice > 0 ? (
+                                        <span>{formatINR(unitPrice)}<span className="text-[10px] text-slate-400 font-normal">/{stk.unit}</span></span>
+                                      ) : (
+                                        <span className="text-slate-400 italic text-[11px]">₹0</span>
+                                      )}
+                                    </td>
+                                    <td className="py-3 px-4 text-right font-bold text-slate-900">
+                                      {formatINR(totalVal)}
+                                    </td>
+                                    <td className="py-3 px-4 text-center">
+                                      {isOut ? (
+                                        <span className="px-2.5 py-1 rounded-full text-[10px] font-bold bg-rose-100 text-rose-800 border border-rose-200">
+                                          Out of Stock
+                                        </span>
+                                      ) : isLow ? (
+                                        <span className="px-2.5 py-1 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800 border border-amber-200 animate-pulse">
+                                          Low Stock
+                                        </span>
+                                      ) : (
+                                        <span className="px-2.5 py-1 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-200">
+                                          In Stock
+                                        </span>
+                                      )}
+                                    </td>
+                                    <td className="py-3 px-4 text-right">
+                                      <div className="flex items-center justify-end gap-1.5">
+                                        <button
+                                          onClick={() => handleOpenConsumeModal(stk)}
+                                          className="px-2.5 py-1 bg-amber-50 hover:bg-amber-100 text-amber-800 rounded-lg font-bold text-xs transition-colors flex items-center gap-1 cursor-pointer border border-amber-200/70"
+                                          title={`Log kitchen usage for ${stk.name}`}
+                                        >
+                                          <UtensilsCrossed className="w-3 h-3 text-amber-600" />
+                                          <span>Log Usage</span>
+                                        </button>
+                                        <button
+                                          onClick={() => handleOpenRestockModal(stk)}
+                                          className="px-2.5 py-1 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 hover:text-emerald-800 rounded-lg font-bold text-xs transition-colors flex items-center gap-1 cursor-pointer border border-emerald-200/60"
+                                          title={`Restock ${stk.name}`}
+                                        >
+                                          <Plus className="w-3 h-3" />
+                                          <span>Restock</span>
+                                        </button>
+                                        <button
+                                          onClick={() => handleOpenEditStock(stk)}
+                                          className="p-1.5 text-slate-600 hover:text-slate-900 hover:bg-slate-100 rounded-lg transition-colors cursor-pointer"
+                                          title={`Edit ${stk.name}`}
+                                        >
+                                          <Edit className="w-3.5 h-3.5" />
+                                        </button>
+                                        <button
+                                          onClick={() => setStockToDelete(stk)}
+                                          className="p-1.5 text-rose-500 hover:text-rose-700 hover:bg-rose-50 rounded-lg transition-colors cursor-pointer"
+                                          title={`Delete ${stk.name}`}
+                                        >
+                                          <Trash2 className="w-3.5 h-3.5" />
+                                        </button>
+                                      </div>
+                                    </td>
+                                  </tr>
+                                );
+                              })}
+                          </tbody>
+                        </table>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* VIEW B: STOCK CONSUMPTION & KITCHEN USAGE LOGS */}
+              {stockSubTab === 'consumption' && (
+                <div className="space-y-4">
+                  {/* Consumption Stats */}
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                    <div className="bg-white p-4 rounded-2xl border border-slate-200/90 shadow-2xs">
+                      <span className="text-xs font-semibold text-slate-500">Total Usage Logs</span>
+                      <h4 className="text-xl font-black text-slate-900 mt-1">{consumptions.length}</h4>
+                      <p className="text-[10px] text-slate-400 mt-0.5">Recorded usages</p>
+                    </div>
+                    <div className="bg-white p-4 rounded-2xl border border-slate-200/90 shadow-2xs">
+                      <span className="text-xs font-semibold text-blue-600">Kitchen Cooking</span>
+                      <h4 className="text-xl font-black text-blue-900 mt-1">
+                        {consumptions.filter((c) => c.reason === 'Kitchen Cooking').length}
+                      </h4>
+                      <p className="text-[10px] text-slate-400 mt-0.5">Dishes & recipes</p>
+                    </div>
+                    <div className="bg-white p-4 rounded-2xl border border-slate-200/90 shadow-2xs">
+                      <span className="text-xs font-semibold text-rose-600">Spoilage &amp; Wastage</span>
+                      <h4 className="text-xl font-black text-rose-900 mt-1">
+                        {consumptions.filter((c) => c.reason === 'Spoilage / Expired' || c.reason === 'Prep & Wastage').length}
+                      </h4>
+                      <p className="text-[10px] text-slate-400 mt-0.5">Losses recorded</p>
+                    </div>
+                    <div className="bg-white p-4 rounded-2xl border border-slate-200/90 shadow-2xs">
+                      <span className="text-xs font-semibold text-emerald-600">Staff Meals &amp; Trials</span>
+                      <h4 className="text-xl font-black text-emerald-900 mt-1">
+                        {consumptions.filter((c) => c.reason === 'Staff Meal' || c.reason === 'Customer Tasting' || c.reason === 'Other').length}
+                      </h4>
+                      <p className="text-[10px] text-slate-400 mt-0.5">Internal usage</p>
+                    </div>
+                  </div>
+
+                  {/* Consumption Filters & Toolbar */}
+                  <div className="bg-white p-4 rounded-2xl border border-slate-200/90 shadow-xs flex flex-col md:flex-row items-center justify-between gap-3">
+                    <div className="flex flex-wrap items-center gap-2 w-full md:w-auto">
+                      <div className="relative flex-1 sm:w-64">
+                        <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+                        <input
+                          type="text"
+                          placeholder="Search consumption logs..."
+                          value={consumptionSearchQuery}
+                          onChange={(e) => setConsumptionSearchQuery(e.target.value)}
+                          className="w-full pl-9 pr-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium text-slate-900 placeholder:text-slate-400 focus:outline-emerald-600"
+                        />
+                      </div>
+
+                      <select
+                        value={consumptionReasonFilter}
+                        onChange={(e) => setConsumptionReasonFilter(e.target.value)}
+                        className="p-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-700 cursor-pointer"
+                      >
+                        <option value="All">All Reasons ({consumptions.length})</option>
+                        <option value="Kitchen Cooking">Kitchen Cooking</option>
+                        <option value="Prep & Wastage">Prep &amp; Wastage</option>
+                        <option value="Staff Meal">Staff Meal</option>
+                        <option value="Spoilage / Expired">Spoilage / Expired</option>
+                        <option value="Customer Tasting">Customer Tasting</option>
+                        <option value="Inventory Audit">Inventory Audit</option>
+                        <option value="Other">Other</option>
+                      </select>
+                    </div>
+
+                    <Button
+                      variant="primary"
+                      size="sm"
+                      onClick={() => handleOpenConsumeModal()}
+                      leftIcon={<UtensilsCrossed className="w-4 h-4" />}
+                    >
+                      + Record Stock Usage
+                    </Button>
+                  </div>
+
+                  {/* Consumption Logs Table */}
+                  {consumptions.length === 0 ? (
+                    <div className="bg-white rounded-3xl p-10 border border-slate-200/90 text-center space-y-4 shadow-xs">
+                      <div className="w-16 h-16 rounded-2xl bg-amber-50 border border-amber-200 flex items-center justify-center text-amber-600 mx-auto">
+                        <UtensilsCrossed className="w-8 h-8" />
+                      </div>
+                      <div>
+                        <h3 className="text-base font-bold text-slate-900">No Stock Usage Recorded Yet</h3>
+                        <p className="text-xs text-slate-500 mt-1 max-w-sm mx-auto">
+                          Track daily ingredient consumption when chefs cook, prep losses, spoilage, or staff meals. Click below to log a stock consumption.
+                        </p>
+                      </div>
+                      <div className="flex justify-center pt-2">
+                        <Button
+                          variant="primary"
+                          size="sm"
+                          onClick={() => handleOpenConsumeModal()}
+                          leftIcon={<Plus className="w-4 h-4" />}
+                        >
+                          Record First Kitchen Consumption
+                        </Button>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="bg-white rounded-2xl border border-slate-200/90 shadow-xs overflow-hidden">
+                      <div className="overflow-x-auto">
+                        <table className="w-full text-left text-xs">
+                          <thead className="bg-slate-50/90 border-b border-slate-200 text-slate-500 font-bold">
+                            <tr>
+                              <th className="py-3.5 px-4">Date &amp; Time</th>
+                              <th className="py-3.5 px-4">Ingredient Name</th>
+                              <th className="py-3.5 px-4 text-center">Quantity Used</th>
+                              <th className="py-3.5 px-4">Usage Reason</th>
+                              <th className="py-3.5 px-4">Recorded By</th>
+                              <th className="py-3.5 px-4">Notes / Dishes Prepared</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-slate-100 font-medium">
+                            {consumptions
+                              .filter((c) => {
+                                if (consumptionReasonFilter !== 'All' && c.reason !== consumptionReasonFilter) return false;
+                                if (
+                                  consumptionSearchQuery &&
+                                  !c.stockItemName.toLowerCase().includes(consumptionSearchQuery.toLowerCase()) &&
+                                  !(c.notes && c.notes.toLowerCase().includes(consumptionSearchQuery.toLowerCase()))
+                                )
+                                  return false;
+                                return true;
+                              })
+                              .map((c) => {
+                                const reasonBadge =
+                                  c.reason === 'Kitchen Cooking'
+                                    ? 'bg-blue-50 text-blue-800 border-blue-200'
+                                    : c.reason === 'Spoilage / Expired'
+                                    ? 'bg-rose-50 text-rose-800 border-rose-200'
+                                    : c.reason === 'Prep & Wastage'
+                                    ? 'bg-amber-50 text-amber-800 border-amber-200'
+                                    : c.reason === 'Staff Meal'
+                                    ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                                    : c.reason === 'Customer Tasting'
+                                    ? 'bg-purple-50 text-purple-800 border-purple-200'
+                                    : 'bg-slate-100 text-slate-700 border-slate-200';
+
+                                return (
+                                  <tr key={c.id} className="hover:bg-slate-50/70 transition-colors">
+                                    <td className="py-3 px-4 font-mono text-slate-500 text-[11px] whitespace-nowrap">
+                                      {formatTimeFromIso(c.timestamp)}
+                                    </td>
+                                    <td className="py-3 px-4">
+                                      <span className="font-bold text-slate-900">{c.stockItemName}</span>
+                                    </td>
+                                    <td className="py-3 px-4 text-center">
+                                      <span className="px-2.5 py-1 rounded-lg bg-slate-100 font-black text-slate-900 text-xs">
+                                        {c.quantityUsed} {c.unit}
+                                      </span>
+                                    </td>
+                                    <td className="py-3 px-4">
+                                      <span className={`px-2.5 py-0.5 rounded-md text-[10px] font-bold border ${reasonBadge}`}>
+                                        {c.reason}
+                                      </span>
+                                    </td>
+                                    <td className="py-3 px-4 text-slate-600 font-medium">
+                                      {c.recordedBy || 'Chef / Admin'}
+                                    </td>
+                                    <td className="py-3 px-4 text-slate-500 italic max-w-xs truncate">
+                                      {c.notes || '—'}
+                                    </td>
+                                  </tr>
+                                );
+                              })}
+                          </tbody>
+                        </table>
+                      </div>
+                    </div>
+                  )}
                 </div>
               )}
             </div>
@@ -2119,11 +2895,25 @@ export const AdminView: React.FC = () => {
           {activeTab === 'staff' && (
             <div className="space-y-5 animate-in fade-in duration-200">
               {/* Staff Stats Summary */}
-              <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
+              <div className="grid grid-cols-2 sm:grid-cols-6 gap-3">
                 <div className="bg-white p-4 rounded-2xl border border-slate-200/90 shadow-2xs">
                   <span className="text-xs font-semibold text-slate-500">Total Staff</span>
                   <h4 className="text-xl font-black text-slate-900 mt-1">{staff.length}</h4>
-                  <p className="text-[10px] text-slate-400 mt-0.5">All active profiles</p>
+                  <p className="text-[10px] text-slate-400 mt-0.5">Registered accounts</p>
+                </div>
+                <div className="bg-white p-4 rounded-2xl border border-slate-200/90 shadow-2xs">
+                  <span className="text-xs font-semibold text-emerald-600">Shift Authorized</span>
+                  <h4 className="text-xl font-black text-emerald-700 mt-1">
+                    {staff.filter((s) => s.role !== 'admin' && s.authorized !== false).length}
+                  </h4>
+                  <p className="text-[10px] text-slate-400 mt-0.5">Can login &amp; work</p>
+                </div>
+                <div className="bg-white p-4 rounded-2xl border border-slate-200/90 shadow-2xs">
+                  <span className="text-xs font-semibold text-rose-600">Access Blocked</span>
+                  <h4 className="text-xl font-black text-rose-700 mt-1">
+                    {staff.filter((s) => s.role !== 'admin' && s.authorized === false).length}
+                  </h4>
+                  <p className="text-[10px] text-slate-400 mt-0.5">Shift closed / locked</p>
                 </div>
                 <div className="bg-white p-4 rounded-2xl border border-slate-200/90 shadow-2xs">
                   <span className="text-xs font-semibold text-blue-600">Waiters</span>
@@ -2137,7 +2927,7 @@ export const AdminView: React.FC = () => {
                   <h4 className="text-xl font-black text-amber-900 mt-1">
                     {staff.filter((s) => s.role === 'kitchen').length}
                   </h4>
-                  <p className="text-[10px] text-slate-400 mt-0.5">Cooks & chefs</p>
+                  <p className="text-[10px] text-slate-400 mt-0.5">Cooks &amp; chefs</p>
                 </div>
                 <div className="bg-white p-4 rounded-2xl border border-slate-200/90 shadow-2xs">
                   <span className="text-xs font-semibold text-purple-600">Cashiers</span>
@@ -2146,30 +2936,48 @@ export const AdminView: React.FC = () => {
                   </h4>
                   <p className="text-[10px] text-slate-400 mt-0.5">Counter billing</p>
                 </div>
-                <div className="bg-white p-4 rounded-2xl border border-slate-200/90 shadow-2xs col-span-2 sm:col-span-1">
-                  <span className="text-xs font-semibold text-emerald-600">Admins</span>
-                  <h4 className="text-xl font-black text-emerald-900 mt-1">
-                    {staff.filter((s) => s.role === 'admin').length}
-                  </h4>
-                  <p className="text-[10px] text-slate-400 mt-0.5">Managers & owners</p>
-                </div>
               </div>
 
-              {/* Staff Toolbar */}
-              <div className="flex flex-col sm:flex-row items-center justify-between gap-3 bg-white p-4 rounded-2xl border border-slate-200/90 shadow-xs">
+              {/* Staff Toolbar with Shift Authorization Actions */}
+              <div className="flex flex-col lg:flex-row items-start lg:items-center justify-between gap-3 bg-white p-4 rounded-2xl border border-slate-200/90 shadow-xs">
                 <div>
-                  <h3 className="text-sm font-bold text-slate-900">Staff Accounts & Access Controls</h3>
-                  <p className="text-xs text-slate-500">Manage login IDs, roles, passwords, and multi-waiter accounts</p>
+                  <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
+                    <ShieldCheck className="w-4 h-4 text-emerald-600" />
+                    <span>Staff Accounts &amp; Daily Shift Authorization</span>
+                  </h3>
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    Authorize staff when their morning shift starts. Deauthorize at end of day to block logins.
+                  </p>
                 </div>
 
-                <Button
-                  variant="primary"
-                  size="sm"
-                  onClick={() => handleOpenAddStaff('waiter')}
-                  leftIcon={<Plus className="w-4 h-4" />}
-                >
-                  + Add Staff Member
-                </Button>
+                <div className="flex flex-wrap items-center gap-2 w-full lg:w-auto">
+                  <button
+                    onClick={authorizeAllStaff}
+                    className="px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-black text-xs flex items-center gap-1.5 shadow-xs transition-all active:scale-95 cursor-pointer"
+                    title="Grant dashboard access to all waiters, kitchen, and cashiers for morning shift"
+                  >
+                    <ShieldCheck className="w-4 h-4" />
+                    <span>Authorize All Staff (Morning Shift)</span>
+                  </button>
+
+                  <button
+                    onClick={deauthorizeAllStaff}
+                    className="px-3 py-2 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-300 font-bold text-xs flex items-center gap-1.5 transition-all cursor-pointer"
+                    title="Revoke dashboard access for all staff when work ends"
+                  >
+                    <Lock className="w-4 h-4 text-amber-700" />
+                    <span>Deauthorize All (End Shift)</span>
+                  </button>
+
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => handleOpenAddStaff('waiter')}
+                    leftIcon={<Plus className="w-4 h-4" />}
+                  >
+                    Add Staff
+                  </Button>
+                </div>
               </div>
 
               {/* Staff Cards Grid */}
@@ -2184,10 +2992,18 @@ export const AdminView: React.FC = () => {
                       ? 'bg-amber-100 text-amber-800 border-amber-200'
                       : 'bg-purple-100 text-purple-800 border-purple-200';
 
+                  const isMemberAuthorized = member.authorized !== false;
+
                   return (
                     <div
                       key={member.id}
-                      className="bg-white rounded-2xl p-5 border border-slate-200/90 shadow-xs flex flex-col justify-between hover:border-slate-300 transition-all"
+                      className={`bg-white rounded-2xl p-5 border transition-all flex flex-col justify-between ${
+                        member.role === 'admin'
+                          ? 'border-emerald-200/90 shadow-2xs'
+                          : isMemberAuthorized
+                          ? 'border-slate-200/90 shadow-xs'
+                          : 'border-rose-200/80 bg-rose-50/20 opacity-90'
+                      }`}
                     >
                       <div>
                         <div className="flex items-start justify-between gap-2">
@@ -2248,14 +3064,57 @@ export const AdminView: React.FC = () => {
                         </div>
                       </div>
 
-                      <div className="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between text-xs">
-                        <span className="flex items-center gap-1.5 text-emerald-700 font-bold">
-                          <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
-                          Active & Authorized
-                        </span>
+                      {/* Shift Authorization Status & Action Controls */}
+                      <div className="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between text-xs gap-2">
+                        {member.role === 'admin' ? (
+                          <span className="flex items-center gap-1.5 text-emerald-700 font-bold">
+                            <ShieldCheck className="w-4 h-4 text-emerald-600" />
+                            Permanent Admin
+                          </span>
+                        ) : isMemberAuthorized ? (
+                          <div className="flex items-center justify-between w-full gap-2">
+                            <div>
+                              <span className="flex items-center gap-1.5 text-emerald-700 font-bold">
+                                <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
+                                Shift Authorized
+                              </span>
+                              {member.authorizedAt && (
+                                <span className="text-[10px] text-slate-400 font-mono block">
+                                  At {formatTimeFromIso(member.authorizedAt)}
+                                </span>
+                              )}
+                            </div>
+
+                            <button
+                              onClick={() => toggleStaffAuthorization(member.id, false)}
+                              className="px-2.5 py-1 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-200 text-xs font-bold flex items-center gap-1 cursor-pointer transition-colors"
+                              title="End shift: block login and dashboard access for this staff member"
+                            >
+                              <Lock className="w-3 h-3 text-amber-700" />
+                              <span>End Shift</span>
+                            </button>
+                          </div>
+                        ) : (
+                          <div className="flex items-center justify-between w-full gap-2">
+                            <span className="flex items-center gap-1 text-rose-600 font-bold text-[11px]">
+                              <Lock className="w-3.5 h-3.5 text-rose-500" />
+                              Access Blocked
+                            </span>
+
+                            <button
+                              onClick={() => toggleStaffAuthorization(member.id, true)}
+                              className="px-3 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-black flex items-center gap-1 shadow-xs cursor-pointer transition-all active:scale-95"
+                              title="Authorize shift: allow this staff member to log in and access their dashboard"
+                            >
+                              <ShieldCheck className="w-3.5 h-3.5" />
+                              <span>Authorize Shift</span>
+                            </button>
+                          </div>
+                        )}
+
                         {member.id === currentUser?.id ? (
-                          <span className="text-[10px] bg-slate-100 text-slate-600 px-2 py-0.5 rounded-full font-bold">
-                            Current Session
+                          <span className="text-[10px] bg-slate-100 text-slate-600 px-2 py-0.5 rounded-full font-bold shrink-0">
+                            You
                           </span>
                         ) : null}
                       </div>
@@ -2306,29 +3165,30 @@ export const AdminView: React.FC = () => {
                   <Button
                     variant="outline"
                     size="sm"
-                    onClick={handleExportCSV}
-                    leftIcon={<Download className="w-4 h-4" />}
+                    onClick={() => handleExportPDF()}
+                    leftIcon={<Download className="w-4 h-4 text-emerald-600" />}
+                    className="border-emerald-600 text-emerald-700 bg-emerald-50/50 hover:bg-emerald-100 font-bold"
                   >
-                    Export CSV
+                    Export PDF Report
                   </Button>
                 </div>
               </div>
 
               {/* Sub-tab Navigation inside Reports */}
-              <div className="flex border-b border-slate-200/80 gap-6">
+              <div className="flex border-b border-slate-200/80 gap-6 overflow-x-auto">
                 <button
                   onClick={() => setReportsSubTab('summary')}
-                  className={`pb-3 text-xs font-bold transition-colors cursor-pointer border-b-2 ${
+                  className={`pb-3 text-xs font-bold transition-colors cursor-pointer border-b-2 shrink-0 ${
                     reportsSubTab === 'summary'
                       ? 'border-emerald-600 text-emerald-700'
                       : 'border-transparent text-slate-500 hover:text-slate-800'
                   }`}
                 >
-                  Executive Summary & P&L
+                  Executive Summary &amp; P&amp;L
                 </button>
                 <button
                   onClick={() => setReportsSubTab('orders')}
-                  className={`pb-3 text-xs font-bold transition-colors cursor-pointer border-b-2 flex items-center gap-1.5 ${
+                  className={`pb-3 text-xs font-bold transition-colors cursor-pointer border-b-2 flex items-center gap-1.5 shrink-0 ${
                     reportsSubTab === 'orders'
                       ? 'border-emerald-600 text-emerald-700'
                       : 'border-transparent text-slate-500 hover:text-slate-800'
@@ -2340,14 +3200,40 @@ export const AdminView: React.FC = () => {
                   </span>
                 </button>
                 <button
+                  onClick={() => setReportsSubTab('discounts')}
+                  className={`pb-3 text-xs font-bold transition-colors cursor-pointer border-b-2 flex items-center gap-1.5 shrink-0 ${
+                    reportsSubTab === 'discounts'
+                      ? 'border-emerald-600 text-emerald-700'
+                      : 'border-transparent text-slate-500 hover:text-slate-800'
+                  }`}
+                >
+                  <span>Customer Discount Approvals</span>
+                  <span className="px-1.5 py-0.2 rounded-full text-[10px] bg-amber-100 text-amber-800 font-bold">
+                    {filteredDiscountedPayments.length}
+                  </span>
+                </button>
+                <button
+                  onClick={() => setReportsSubTab('cancellations')}
+                  className={`pb-3 text-xs font-bold transition-colors cursor-pointer border-b-2 flex items-center gap-1.5 shrink-0 ${
+                    reportsSubTab === 'cancellations'
+                      ? 'border-emerald-600 text-emerald-700'
+                      : 'border-transparent text-slate-500 hover:text-slate-800'
+                  }`}
+                >
+                  <span>Order Cancellations &amp; Voids</span>
+                  <span className="px-1.5 py-0.2 rounded-full text-[10px] bg-rose-100 text-rose-800 font-bold">
+                    {filteredCancellations.length}
+                  </span>
+                </button>
+                <button
                   onClick={() => setReportsSubTab('expenses')}
-                  className={`pb-3 text-xs font-bold transition-colors cursor-pointer border-b-2 flex items-center gap-1.5 ${
+                  className={`pb-3 text-xs font-bold transition-colors cursor-pointer border-b-2 flex items-center gap-1.5 shrink-0 ${
                     reportsSubTab === 'expenses'
                       ? 'border-emerald-600 text-emerald-700'
                       : 'border-transparent text-slate-500 hover:text-slate-800'
                   }`}
                 >
-                  <span>Stock Purchases & Expenses</span>
+                  <span>Stock Purchases &amp; Expenses</span>
                   <span className="px-1.5 py-0.2 rounded-full text-[10px] bg-slate-100 text-slate-700 font-bold">
                     {filteredExpenses.length}
                   </span>
@@ -2601,6 +3487,245 @@ export const AdminView: React.FC = () => {
                 </div>
               )}
 
+              {/* === SUB-TAB: CUSTOMER DISCOUNT APPROVALS AUDIT === */}
+              {reportsSubTab === 'discounts' && (
+                <div className="space-y-5">
+                  {/* Discount KPI Summary */}
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                    <div className="bg-white p-5 rounded-2xl border border-slate-200/90 shadow-2xs">
+                      <div className="flex items-center justify-between">
+                        <span className="text-xs font-bold text-slate-500">Total Discounts Given</span>
+                        <div className="w-9 h-9 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center">
+                          <Percent className="w-5 h-5" />
+                        </div>
+                      </div>
+                      <h3 className="text-2xl font-black text-amber-700 mt-2">
+                        {formatINR(totalDiscountsGiven)}
+                      </h3>
+                      <p className="text-[11px] text-slate-500 mt-1">Across all authorized bills</p>
+                    </div>
+
+                    <div className="bg-white p-5 rounded-2xl border border-slate-200/90 shadow-2xs">
+                      <div className="flex items-center justify-between">
+                        <span className="text-xs font-bold text-slate-500">Discounted Bills Count</span>
+                        <div className="w-9 h-9 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center">
+                          <Receipt className="w-5 h-5" />
+                        </div>
+                      </div>
+                      <h3 className="text-2xl font-black text-indigo-700 mt-2">
+                        {filteredDiscountedPayments.length} Bills
+                      </h3>
+                      <p className="text-[11px] text-slate-500 mt-1">
+                        {filteredPayments.length > 0 ? `${((filteredDiscountedPayments.length / filteredPayments.length) * 100).toFixed(1)}% of total orders` : '0%'}
+                      </p>
+                    </div>
+
+                    <div className="bg-white p-5 rounded-2xl border border-slate-200/90 shadow-2xs">
+                      <div className="flex items-center justify-between">
+                        <span className="text-xs font-bold text-slate-500">Authorized Approvers</span>
+                        <div className="w-9 h-9 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center">
+                          <ShieldCheck className="w-5 h-5" />
+                        </div>
+                      </div>
+                      <h3 className="text-2xl font-black text-emerald-700 mt-2">
+                        {settings.discountAuthorizers?.length || 5} Active Roles
+                      </h3>
+                      <p className="text-[11px] text-slate-500 mt-1">Configured in System Settings</p>
+                    </div>
+                  </div>
+
+                  {/* Discounts Table */}
+                  <div className="bg-white rounded-2xl border border-slate-200/90 shadow-xs overflow-hidden">
+                    <div className="p-4 border-b border-slate-100 flex items-center justify-between">
+                      <div>
+                        <h4 className="text-sm font-bold text-slate-900">Customer Discount &amp; Approver Audit Log</h4>
+                        <p className="text-xs text-slate-500">Full audit trail of customer names, authorized personnel, and discount amounts</p>
+                      </div>
+                    </div>
+
+                    {filteredDiscountedPayments.length === 0 ? (
+                      <div className="p-8 text-center text-slate-500 text-xs">
+                        No customer discounts recorded for this timeframe.
+                      </div>
+                    ) : (
+                      <div className="overflow-x-auto">
+                        <table className="w-full text-left text-xs">
+                          <thead>
+                            <tr className="bg-slate-50/80 border-b border-slate-200/80 text-[11px] font-bold text-slate-500 uppercase tracking-wider">
+                              <th className="py-3.5 px-4">Date &amp; Time</th>
+                              <th className="py-3.5 px-4">Bill No</th>
+                              <th className="py-3.5 px-4">Table</th>
+                              <th className="py-3.5 px-4">Customer Name</th>
+                              <th className="py-3.5 px-4 text-right">Bill Total</th>
+                              <th className="py-3.5 px-4 text-right">Discount Given</th>
+                              <th className="py-3.5 px-4">Authorized By</th>
+                              <th className="py-3.5 px-4">Reason / Notes</th>
+                              <th className="py-3.5 px-4">Cashier</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-slate-100 font-medium">
+                            {filteredDiscountedPayments.map((pmt) => (
+                              <tr key={pmt.id} className="hover:bg-slate-50/60 transition-colors">
+                                <td className="py-3.5 px-4 text-slate-600 font-mono">
+                                  {new Date(pmt.timestamp).toLocaleDateString('en-IN')} {formatTimeFromIso(pmt.timestamp)}
+                                </td>
+                                <td className="py-3.5 px-4 font-bold text-slate-900 font-mono">
+                                  #{pmt.billId.slice(-6).toUpperCase()}
+                                </td>
+                                <td className="py-3.5 px-4 text-slate-700 font-semibold">{pmt.tableName}</td>
+                                <td className="py-3.5 px-4 font-bold text-slate-900">{pmt.customerName || 'Valued Guest'}</td>
+                                <td className="py-3.5 px-4 text-right text-slate-700 font-bold font-mono">
+                                  {formatINR(pmt.amount)}
+                                </td>
+                                <td className="py-3.5 px-4 text-right font-black text-amber-700 font-mono">
+                                  - {formatINR(pmt.discountAmount || 0)}
+                                </td>
+                                <td className="py-3.5 px-4">
+                                  <span className="inline-flex items-center gap-1 text-[11px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-200">
+                                    <ShieldCheck className="w-3 h-3" />
+                                    {pmt.discountAuthorizedBy || 'Owner / Proprietor'}
+                                  </span>
+                                </td>
+                                <td className="py-3.5 px-4 text-slate-500 italic max-w-xs truncate">
+                                  {pmt.discountReason || 'Manager Approval'}
+                                </td>
+                                <td className="py-3.5 px-4 text-slate-600 font-semibold">{pmt.cashierName}</td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              )}
+
+              {/* === SUB-TAB: ORDER CANCELLATIONS & VOIDS AUDIT === */}
+              {reportsSubTab === 'cancellations' && (
+                <div className="space-y-5">
+                  {/* Cancellation KPI Summary */}
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                    <div className="bg-white p-5 rounded-2xl border border-slate-200/90 shadow-2xs">
+                      <div className="flex items-center justify-between">
+                        <span className="text-xs font-bold text-slate-500">Total Voided Value</span>
+                        <div className="w-9 h-9 rounded-xl bg-rose-50 text-rose-600 flex items-center justify-center">
+                          <Ban className="w-5 h-5" />
+                        </div>
+                      </div>
+                      <h3 className="text-2xl font-black text-rose-700 mt-2">
+                        {formatINR(totalVoidedAmount)}
+                      </h3>
+                      <p className="text-[11px] text-slate-500 mt-1">Lost / voided kitchen order value</p>
+                    </div>
+
+                    <div className="bg-white p-5 rounded-2xl border border-slate-200/90 shadow-2xs">
+                      <div className="flex items-center justify-between">
+                        <span className="text-xs font-bold text-slate-500">Total Void Incidents</span>
+                        <div className="w-9 h-9 rounded-xl bg-orange-50 text-orange-600 flex items-center justify-center">
+                          <AlertTriangle className="w-5 h-5" />
+                        </div>
+                      </div>
+                      <h3 className="text-2xl font-black text-orange-700 mt-2">
+                        {filteredCancellations.length} Events
+                      </h3>
+                      <p className="text-[11px] text-slate-500 mt-1">
+                        {filteredCancellations.filter((c) => c.type === 'full_order').length} Full Orders • {filteredCancellations.filter((c) => c.type === 'specific_items').length} Item Voids
+                      </p>
+                    </div>
+
+                    <div className="bg-white p-5 rounded-2xl border border-slate-200/90 shadow-2xs">
+                      <div className="flex items-center justify-between">
+                        <span className="text-xs font-bold text-slate-500">Access Policy</span>
+                        <div className="w-9 h-9 rounded-xl bg-slate-100 text-slate-700 flex items-center justify-center">
+                          <Lock className="w-5 h-5" />
+                        </div>
+                      </div>
+                      <h3 className="text-lg font-black text-slate-900 mt-2">
+                        Cashier Desk Only
+                      </h3>
+                      <p className="text-[11px] text-slate-500 mt-1">Waiters &amp; Kitchen restricted from voiding</p>
+                    </div>
+                  </div>
+
+                  {/* Cancellations Table */}
+                  <div className="bg-white rounded-2xl border border-slate-200/90 shadow-xs overflow-hidden">
+                    <div className="p-4 border-b border-slate-100 flex items-center justify-between">
+                      <div>
+                        <h4 className="text-sm font-bold text-slate-900">Order Cancellation &amp; Void Audit Log</h4>
+                        <p className="text-xs text-slate-500">Detailed register of cashier voids, reason classification, and void amounts</p>
+                      </div>
+                    </div>
+
+                    {filteredCancellations.length === 0 ? (
+                      <div className="p-8 text-center text-slate-500 text-xs">
+                        No order cancellations or voided items recorded for this timeframe.
+                      </div>
+                    ) : (
+                      <div className="overflow-x-auto">
+                        <table className="w-full text-left text-xs">
+                          <thead>
+                            <tr className="bg-slate-50/80 border-b border-slate-200/80 text-[11px] font-bold text-slate-500 uppercase tracking-wider">
+                              <th className="py-3.5 px-4">Date &amp; Time</th>
+                              <th className="py-3.5 px-4">Order No</th>
+                              <th className="py-3.5 px-4">Table</th>
+                              <th className="py-3.5 px-4">Void Type</th>
+                              <th className="py-3.5 px-4">Dishes Voided</th>
+                              <th className="py-3.5 px-4 text-right">Void Amount</th>
+                              <th className="py-3.5 px-4">Cancellation Reason</th>
+                              <th className="py-3.5 px-4">Cancelled By</th>
+                              <th className="py-3.5 px-4">Notes</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-slate-100 font-medium">
+                            {filteredCancellations.map((canc) => (
+                              <tr key={canc.id} className="hover:bg-slate-50/60 transition-colors">
+                                <td className="py-3.5 px-4 text-slate-600 font-mono">
+                                  {new Date(canc.cancelledAt).toLocaleDateString('en-IN')} {formatTimeFromIso(canc.cancelledAt)}
+                                </td>
+                                <td className="py-3.5 px-4 font-bold text-slate-900 font-mono">
+                                  #{canc.orderNumber}
+                                </td>
+                                <td className="py-3.5 px-4 text-slate-700 font-semibold">{canc.tableName}</td>
+                                <td className="py-3.5 px-4">
+                                  <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
+                                    canc.type === 'full_order'
+                                      ? 'bg-rose-100 text-rose-800 border border-rose-200'
+                                      : 'bg-amber-100 text-amber-800 border border-amber-200'
+                                  }`}>
+                                    {canc.type === 'full_order' ? 'Full Order' : 'Specific Dish'}
+                                  </span>
+                                </td>
+                                <td className="py-3.5 px-4">
+                                  <div className="space-y-0.5">
+                                    {(canc.items || []).map((it, idx) => (
+                                      <div key={idx} className="text-slate-800 font-semibold">
+                                        {it.quantity}x {it.name} (₹{it.price * it.quantity})
+                                      </div>
+                                    ))}
+                                  </div>
+                                </td>
+                                <td className="py-3.5 px-4 text-right font-black text-rose-700 font-mono">
+                                  {formatINR(canc.totalAmount)}
+                                </td>
+                                <td className="py-3.5 px-4">
+                                  <span className="text-xs font-bold text-slate-900 bg-slate-100 px-2 py-0.5 rounded-lg">
+                                    {canc.reason}
+                                  </span>
+                                </td>
+                                <td className="py-3.5 px-4 text-slate-700 font-semibold">{canc.cancelledBy}</td>
+                                <td className="py-3.5 px-4 text-slate-500 italic max-w-xs truncate">
+                                  {canc.notes || '—'}
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              )}
+
               {/* === SUB-TAB 3: STOCK PURCHASES & EXPENSES === */}
               {reportsSubTab === 'expenses' && (
                 <div className="space-y-6">
@@ -2617,7 +3742,7 @@ export const AdminView: React.FC = () => {
                       onClick={() => setShowAddExpenseModal(true)}
                       leftIcon={<Plus className="w-4 h-4" />}
                     >
-                      + Log New Expense
+                      Log New Expense
                     </Button>
                   </div>
 
@@ -2818,7 +3943,7 @@ export const AdminView: React.FC = () => {
                             updateSettings({ logoUrl: '' });
                             addToast({
                               title: 'Logo Removed',
-                              message: 'Restored default Green Leaf logo.',
+                              message: 'Restored default Vaa Nanba logo.',
                               type: 'info',
                             });
                           }}
@@ -2905,7 +4030,7 @@ export const AdminView: React.FC = () => {
                       src={
                         settings.upiQrImage ||
                         `https://api.qrserver.com/v1/create-qr-code/?size=180x180&data=${encodeURIComponent(
-                          `upi://pay?pa=${settings.upiId || 'greenleaf@upi'}&pn=${encodeURIComponent(
+                          `upi://pay?pa=${settings.upiId || 'vaananba@upi'}&pn=${encodeURIComponent(
                             settings.upiName || settings.restaurantName
                           )}&cu=INR`
                         )}`
@@ -3007,7 +4132,7 @@ export const AdminView: React.FC = () => {
                       type="text"
                       value={settings.upiName}
                       onChange={(e) => updateSettings({ upiName: e.target.value })}
-                      placeholder="e.g. Green Leaf Restaurant"
+                      placeholder="e.g. Vaa Nanba Restaurant"
                       className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-900"
                     />
                   </div>
@@ -3062,6 +4187,159 @@ export const AdminView: React.FC = () => {
                     onChange={(e) => updateSettings({ receiptFooter: e.target.value })}
                     className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-900"
                   />
+                </div>
+              </div>
+
+              {/* Card 4: Discount Authorization Roles & Persons */}
+              <div className="bg-white p-6 rounded-2xl border border-slate-200/90 shadow-xs space-y-5">
+                <div className="flex items-center justify-between">
+                  <div>
+                    <h3 className="text-base font-bold text-slate-900 flex items-center gap-2">
+                      <ShieldCheck className="w-5 h-5 text-emerald-600" />
+                      Discount Authorization Management
+                    </h3>
+                    <p className="text-xs text-slate-500 mt-0.5">
+                      Configure authorized personnel names &amp; roles who can approve customer discounts at the billing desk.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      updateSettings({
+                        discountAuthorizers: [
+                          'Owner / Proprietor',
+                          'General Manager',
+                          'Restaurant Manager',
+                          'Senior Admin',
+                          'Partner',
+                        ],
+                      });
+                      addToast({
+                        title: 'Authorizers Reset',
+                        message: 'Restored standard default discount authorizer roles.',
+                        type: 'info',
+                      });
+                    }}
+                    className="text-xs font-bold text-slate-500 hover:text-slate-800 px-3 py-1 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 cursor-pointer"
+                  >
+                    Reset Defaults
+                  </button>
+                </div>
+
+                {/* Add New Authorizer Input */}
+                <div className="p-4 bg-emerald-50/60 rounded-2xl border border-emerald-200/80">
+                  <label className="block text-xs font-bold text-emerald-950 mb-1.5">
+                    Add New Authorized Approver (Name or Role)
+                  </label>
+                  <div className="flex gap-2">
+                    <input
+                      type="text"
+                      value={newAuthorizerName}
+                      onChange={(e) => setNewAuthorizerName(e.target.value)}
+                      placeholder="e.g. Managing Director, Executive Chef, Store Head"
+                      className="flex-1 px-3.5 py-2 bg-white border border-emerald-300 rounded-xl text-xs font-bold text-slate-900"
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault();
+                          const trimmed = newAuthorizerName.trim();
+                          if (trimmed) {
+                            const curr = settings.discountAuthorizers || [
+                              'Owner / Proprietor',
+                              'General Manager',
+                              'Restaurant Manager',
+                              'Senior Admin',
+                            ];
+                            if (!curr.includes(trimmed)) {
+                              updateSettings({ discountAuthorizers: [...curr, trimmed] });
+                              setNewAuthorizerName('');
+                              addToast({
+                                title: 'Authorizer Added',
+                                message: `"${trimmed}" added to billing discount approver list.`,
+                                type: 'success',
+                              });
+                            }
+                          }
+                        }
+                      }}
+                    />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const trimmed = newAuthorizerName.trim();
+                        if (trimmed) {
+                          const curr = settings.discountAuthorizers || [
+                            'Owner / Proprietor',
+                            'General Manager',
+                            'Restaurant Manager',
+                            'Senior Admin',
+                          ];
+                          if (!curr.includes(trimmed)) {
+                            updateSettings({ discountAuthorizers: [...curr, trimmed] });
+                            setNewAuthorizerName('');
+                            addToast({
+                              title: 'Authorizer Added',
+                              message: `"${trimmed}" added to billing discount approver list.`,
+                              type: 'success',
+                            });
+                          }
+                        }
+                      }}
+                      className="px-4 py-2 bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs rounded-xl shadow-xs flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <Plus className="w-4 h-4" />
+                      <span>Add</span>
+                    </button>
+                  </div>
+                </div>
+
+                {/* Current Authorizers List */}
+                <div className="space-y-2">
+                  <span className="text-xs font-bold text-slate-700 block">
+                    Active Discount Approvers ({(settings.discountAuthorizers || []).length} registered)
+                  </span>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    {(settings.discountAuthorizers || [
+                      'Owner / Proprietor',
+                      'General Manager',
+                      'Restaurant Manager',
+                      'Senior Admin',
+                      'Partner',
+                    ]).map((authName, idx) => (
+                      <div
+                        key={idx}
+                        className="p-3 bg-slate-50 rounded-xl border border-slate-200/90 flex items-center justify-between gap-2"
+                      >
+                        <div className="flex items-center gap-2">
+                          <div className="w-6 h-6 rounded-lg bg-emerald-100 text-emerald-800 flex items-center justify-center font-bold text-[10px]">
+                            {idx + 1}
+                          </div>
+                          <span className="text-xs font-bold text-slate-900">{authName}</span>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const curr = settings.discountAuthorizers || [
+                              'Owner / Proprietor',
+                              'General Manager',
+                              'Restaurant Manager',
+                              'Senior Admin',
+                            ];
+                            const filtered = curr.filter((_, i) => i !== idx);
+                            updateSettings({ discountAuthorizers: filtered });
+                            addToast({
+                              title: 'Authorizer Removed',
+                              message: `Removed "${authName}" from discount list.`,
+                              type: 'info',
+                            });
+                          }}
+                          className="p-1 text-slate-400 hover:text-rose-600 rounded-md cursor-pointer transition-colors"
+                          title="Remove authorizer"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
                 </div>
               </div>
             </div>
@@ -4038,6 +5316,322 @@ export const AdminView: React.FC = () => {
                 }}
               >
                 Save Dish
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ================= MODAL: EDIT MENU ITEM ================= */}
+      {editingMenuItem && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs animate-in fade-in">
+          <div className="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl border border-slate-200 space-y-4 max-h-[90vh] overflow-y-auto">
+            <div className="flex items-center justify-between">
+              <h3 className="text-base font-bold text-slate-900 flex items-center gap-2">
+                <Edit className="w-4 h-4 text-emerald-600" />
+                <span>Edit Dish: {editingMenuItem.name}</span>
+              </h3>
+              <button
+                onClick={() => setEditingMenuItem(null)}
+                className="p-1 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100 cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="space-y-3">
+              {/* Photo Upload for Dish */}
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  Dish Photo (Camera or Upload)
+                </label>
+                <div className="flex items-center gap-3">
+                  {editMenuImage ? (
+                    <div className="relative w-16 h-16 rounded-2xl overflow-hidden border-2 border-emerald-500 shrink-0">
+                      <img
+                        src={editMenuImage}
+                        alt="Dish preview"
+                        className="w-full h-full object-cover"
+                      />
+                    </div>
+                  ) : null}
+
+                  <label className="flex-1 flex flex-col items-center justify-center p-3 bg-slate-50 border-2 border-dashed border-slate-300 rounded-2xl hover:bg-emerald-50/50 hover:border-emerald-400 cursor-pointer transition-colors text-center">
+                    <input
+                      type="file"
+                      accept="image/*"
+                      onChange={handleEditMenuPhotoCapture}
+                      className="hidden"
+                    />
+                    <div className="flex items-center gap-2 text-emerald-700 font-bold text-xs">
+                      <Camera className="w-4 h-4" />
+                      <span>Change Photo</span>
+                    </div>
+                    <span className="text-[10px] text-slate-400 mt-0.5">
+                      Tap to select or take photo
+                    </span>
+                  </label>
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">Dish Name</label>
+                <input
+                  type="text"
+                  required
+                  value={editMenuName}
+                  onChange={(e) => setEditMenuName(e.target.value)}
+                  placeholder="e.g. Butter Chicken"
+                  className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-900 focus:outline-emerald-600"
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">Category</label>
+                  <select
+                    value={editMenuCat}
+                    onChange={(e) => setEditMenuCat(e.target.value as MenuCategory)}
+                    className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-900 focus:outline-emerald-600"
+                  >
+                    <option value="Starters">Starters</option>
+                    <option value="Main Course">Main Course</option>
+                    <option value="Beverages">Beverages</option>
+                    <option value="Desserts">Desserts</option>
+                    <option value="Breads">Breads</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">Price (₹)</label>
+                  <input
+                    type="number"
+                    min={0}
+                    required
+                    value={editMenuPrice}
+                    onChange={(e) => setEditMenuPrice(Number(e.target.value))}
+                    className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-900 focus:outline-emerald-600"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">Portion / Variant</label>
+                  <input
+                    type="text"
+                    value={editMenuVariant}
+                    onChange={(e) => setEditMenuVariant(e.target.value)}
+                    placeholder="Regular, Half, 2 Pcs..."
+                    className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium text-slate-900 focus:outline-emerald-600"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">Dietary Type</label>
+                  <div className="flex items-center gap-2 pt-2">
+                    <input
+                      type="checkbox"
+                      checked={editMenuVeg}
+                      onChange={(e) => setEditMenuVeg(e.target.checked)}
+                      id="editVegToggle"
+                      className="w-4 h-4 accent-emerald-600 rounded"
+                    />
+                    <label htmlFor="editVegToggle" className="text-xs font-semibold text-slate-700 cursor-pointer">
+                      {editMenuVeg ? 'Pure Veg' : 'Non-Veg'}
+                    </label>
+                  </div>
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">Description (Optional)</label>
+                <textarea
+                  rows={2}
+                  value={editMenuDesc}
+                  onChange={(e) => setEditMenuDesc(e.target.value)}
+                  placeholder="Short appetizing description..."
+                  className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-800 focus:outline-emerald-600"
+                />
+              </div>
+
+              <div className="flex items-center gap-2 pt-1 border-t border-slate-100">
+                <input
+                  type="checkbox"
+                  checked={editMenuAvailable}
+                  onChange={(e) => setEditMenuAvailable(e.target.checked)}
+                  id="editAvailToggle"
+                  className="w-4 h-4 accent-emerald-600 rounded"
+                />
+                <label htmlFor="editAvailToggle" className="text-xs font-bold text-slate-800 cursor-pointer">
+                  Available in Menu (Active for Ordering)
+                </label>
+              </div>
+            </div>
+
+            <div className="flex gap-2 pt-2 border-t border-slate-100">
+              <Button variant="outline" className="flex-1" onClick={() => setEditingMenuItem(null)}>
+                Cancel
+              </Button>
+              <Button
+                variant="primary"
+                className="flex-1"
+                onClick={() => {
+                  if (editMenuName.trim()) {
+                    updateMenuItem(editingMenuItem.id, {
+                      name: editMenuName.trim(),
+                      category: editMenuCat,
+                      price: Number(editMenuPrice) || 0,
+                      isVeg: editMenuVeg,
+                      available: editMenuAvailable,
+                      description: editMenuDesc.trim() || undefined,
+                      variant: editMenuVariant.trim() || undefined,
+                      image: editMenuImage,
+                    });
+                    addToast({
+                      title: 'Dish Updated',
+                      message: `${editMenuName} details updated successfully.`,
+                      type: 'success',
+                    });
+                    setEditingMenuItem(null);
+                  }
+                }}
+              >
+                Save Changes
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ================= MODAL: RECORD STOCK CONSUMPTION / USAGE ================= */}
+      {showConsumeModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs animate-in fade-in">
+          <div className="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl border border-slate-200 space-y-4 max-h-[90vh] overflow-y-auto">
+            <div className="flex items-center justify-between">
+              <h3 className="text-base font-bold text-slate-900 flex items-center gap-2">
+                <UtensilsCrossed className="w-4 h-4 text-amber-600" />
+                <span>Record Stock Consumption / Usage</span>
+              </h3>
+              <button
+                onClick={() => setShowConsumeModal(false)}
+                className="p-1 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100 cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="space-y-3">
+              {/* Ingredient Selector */}
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  Select Kitchen Ingredient
+                </label>
+                <select
+                  value={consumeStockItemId}
+                  onChange={(e) => setConsumeStockItemId(e.target.value)}
+                  className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-900 focus:outline-emerald-600"
+                >
+                  {stock.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.name} ({s.category}) — Current: {s.quantity} {s.unit}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              {/* Quantity Used */}
+              <div>
+                {(() => {
+                  const sel = stock.find((s) => s.id === consumeStockItemId) || stock[0];
+                  return (
+                    <div>
+                      <div className="flex items-center justify-between mb-1">
+                        <label className="text-xs font-semibold text-slate-700">
+                          Quantity Used / Consumed
+                        </label>
+                        {sel && (
+                          <span className="text-[11px] font-bold text-slate-500">
+                            Available: <strong className="text-slate-900">{sel.quantity} {sel.unit}</strong>
+                          </span>
+                        )}
+                      </div>
+                      <div className="relative">
+                        <input
+                          type="number"
+                          step="any"
+                          min={0.1}
+                          required
+                          value={consumeQty}
+                          onChange={(e) => setConsumeQty(Number(e.target.value))}
+                          className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-900 focus:outline-emerald-600"
+                          placeholder="e.g. 5"
+                        />
+                        <span className="absolute right-3 top-2.5 text-xs font-bold text-slate-500 pointer-events-none">
+                          {sel?.unit || 'unit'}
+                        </span>
+                      </div>
+                    </div>
+                  );
+                })()}
+              </div>
+
+              {/* Reason for Consumption */}
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  Consumption Reason / Usage Type
+                </label>
+                <select
+                  value={consumeReason}
+                  onChange={(e) => setConsumeReason(e.target.value as ConsumptionReason)}
+                  className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-900 focus:outline-emerald-600"
+                >
+                  <option value="Kitchen Cooking">Kitchen Cooking (Daily menu preparation)</option>
+                  <option value="Prep & Wastage">Prep &amp; Wastage (Peeling, cutting loss)</option>
+                  <option value="Staff Meal">Staff Meal (Employee breakfast / lunch / dinner)</option>
+                  <option value="Spoilage / Expired">Spoilage / Expired (Damaged or expired)</option>
+                  <option value="Customer Tasting">Customer Tasting / Complimentary item</option>
+                  <option value="Inventory Audit">Inventory Audit Correction</option>
+                  <option value="Other">Other Usage</option>
+                </select>
+              </div>
+
+              {/* Notes */}
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  Batch Notes / Comments (Optional)
+                </label>
+                <input
+                  type="text"
+                  value={consumeNotes}
+                  onChange={(e) => setConsumeNotes(e.target.value)}
+                  placeholder="e.g. Lunch biryani batch, paneer gravy..."
+                  className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-900 focus:outline-emerald-600"
+                />
+              </div>
+            </div>
+
+            <div className="flex gap-2 pt-2 border-t border-slate-100">
+              <Button variant="outline" className="flex-1" onClick={() => setShowConsumeModal(false)}>
+                Cancel
+              </Button>
+              <Button
+                variant="primary"
+                className="flex-1 bg-amber-600 hover:bg-amber-500"
+                onClick={() => {
+                  if (!consumeStockItemId) return;
+                  const ok = recordStockConsumption(
+                    consumeStockItemId,
+                    Number(consumeQty) || 1,
+                    consumeReason,
+                    consumeNotes.trim()
+                  );
+                  if (ok) {
+                    setShowConsumeModal(false);
+                  }
+                }}
+              >
+                Deduct &amp; Log Usage
               </Button>
             </div>
           </div>

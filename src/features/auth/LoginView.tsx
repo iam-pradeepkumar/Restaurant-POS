@@ -26,6 +26,17 @@ export const LoginView: React.FC = () => {
     e.preventDefault();
     setError(null);
 
+    const foundStaff = staff.find(
+      (s) => s.employeeId.toLowerCase() === employeeId.trim().toLowerCase()
+    );
+
+    if (foundStaff && foundStaff.role !== 'admin' && foundStaff.authorized === false) {
+      setError(
+        'Shift Not Authorized: The Admin has not authorized your shift for today yet. Staff access is blocked until morning authorization. Please request Admin to authorize staff in Staff Management.'
+      );
+      return;
+    }
+
     const loggedInUser = login(employeeId, password);
     if (loggedInUser) {
       navigate(roleRoutes[loggedInUser.role] || '/waiter');
@@ -155,7 +166,20 @@ export const LoginView: React.FC = () => {
                       : 'bg-slate-50 hover:bg-slate-100 border-slate-200 text-slate-700'
                   }`}
                 >
-                  <p className="font-bold text-[11px] truncate">{s.name}</p>
+                  <div className="flex items-center justify-between gap-1">
+                    <p className="font-bold text-[11px] truncate">{s.name}</p>
+                    {s.role !== 'admin' && (
+                      <span
+                        className={`text-[9px] font-bold px-1.5 py-0.2 rounded-full shrink-0 ${
+                          s.authorized !== false
+                            ? 'bg-emerald-100 text-emerald-800'
+                            : 'bg-amber-100 text-amber-800'
+                        }`}
+                      >
+                        {s.authorized !== false ? 'Authorized' : 'Off-Duty'}
+                      </span>
+                    )}
+                  </div>
                   <p className="text-[10px] text-slate-500 capitalize">{s.role} • <span className="font-mono font-semibold">{s.employeeId}</span></p>
                 </button>
               ))}

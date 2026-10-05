@@ -164,7 +164,7 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({ bill, isOpen, onClos
             {/* Footer */}
             <div className="text-center pt-3 border-t border-dashed border-slate-300 text-[10px] text-slate-500 space-y-1">
               <p>{settings.receiptFooter}</p>
-              <p className="font-mono text-[9px] tracking-wider text-slate-400">--- POWERED BY GREEN LEAF POS ---</p>
+              <p className="font-mono text-[9px] tracking-wider text-slate-400">--- {settings.restaurantName.toUpperCase()} ---</p>
             </div>
           </div>
         </div>
