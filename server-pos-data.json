@@ -1,6 +1,6 @@
 {
-  "version": 1,
-  "timestamp": "2026-10-06T15:52:00.000Z",
+  "version": 8,
+  "timestamp": "2026-10-06T16:58:07.470Z",
   "orders": [],
   "bills": [],
   "tables": [
@@ -150,19 +150,178 @@
     }
   ],
   "payments": [],
-  "stock": [],
-  "menu": [],
+  "stock": [
+    { "id": "stock-1", "name": "Basmati Rice", "category": "Grains", "quantity": 45, "unit": "kg", "minThreshold": 10, "alertLevel": 15, "costPerUnit": 85, "supplier": "Punjab Grains Ltd" },
+    { "id": "stock-2", "name": "Chicken (Fresh)", "category": "Meat", "quantity": 18, "unit": "kg", "minThreshold": 8, "alertLevel": 10, "costPerUnit": 180, "supplier": "Local Poultry" },
+    { "id": "stock-3", "name": "Paneer (Cottage Cheese)", "category": "Dairy", "quantity": 10, "unit": "kg", "minThreshold": 4, "alertLevel": 5, "costPerUnit": 240, "supplier": "Dairy Fresh Co" },
+    { "id": "stock-4", "name": "Butter", "category": "Dairy", "quantity": 12, "unit": "kg", "minThreshold": 3, "alertLevel": 4, "costPerUnit": 420, "supplier": "Amul Depot" },
+    { "id": "stock-5", "name": "Cooking Oil", "category": "Oil & Ghee", "quantity": 30, "unit": "L", "minThreshold": 8, "alertLevel": 10, "costPerUnit": 135, "supplier": "Fortune Oils" },
+    { "id": "stock-6", "name": "Tomatoes", "category": "Vegetables", "quantity": 16, "unit": "kg", "minThreshold": 6, "alertLevel": 10, "costPerUnit": 35, "supplier": "Mandi Direct" },
+    { "id": "stock-7", "name": "Onions", "category": "Vegetables", "quantity": 28, "unit": "kg", "minThreshold": 8, "alertLevel": 10, "costPerUnit": 30, "supplier": "Mandi Direct" },
+    { "id": "stock-8", "name": "Spices & Garam Masala", "category": "Spices", "quantity": 8, "unit": "kg", "minThreshold": 2, "alertLevel": 3, "costPerUnit": 350, "supplier": "Everest Spices" }
+  ],
+  "menu": [
+    {
+      "id": "menu-1",
+      "name": "Special Chicken Biryani",
+      "description": "Fragrant basmati rice layered with spiced chicken, fried onions, and fresh mint",
+      "price": 240,
+      "category": "Biryani",
+      "available": true,
+      "isVeg": false,
+      "image": "https://images.unsplash.com/photo-1563379091339-03b21ab4a4f8?auto=format&fit=crop&w=400&q=80"
+    },
+    {
+      "id": "menu-2",
+      "name": "Paneer Butter Masala",
+      "description": "Cottage cheese cubes simmered in a rich tomato, butter, and cashew gravy",
+      "price": 210,
+      "category": "Main Course",
+      "available": true,
+      "isVeg": true,
+      "image": "https://images.unsplash.com/photo-1631452180519-c014fe946bc7?auto=format&fit=crop&w=400&q=80"
+    },
+    {
+      "id": "menu-3",
+      "name": "Butter Chicken",
+      "description": "Tender tandoori chicken cooked in creamy makhani gravy",
+      "price": 260,
+      "category": "Main Course",
+      "available": true,
+      "isVeg": false,
+      "image": "https://images.unsplash.com/photo-1588166524941-3bf61a9c41db?auto=format&fit=crop&w=400&q=80"
+    },
+    {
+      "id": "menu-4",
+      "name": "Tandoori Chicken Tikka",
+      "description": "Boneless chicken marinated in yogurt and aromatic spices, grilled in tandoor",
+      "price": 190,
+      "category": "Starters",
+      "available": true,
+      "isVeg": false,
+      "image": "https://images.unsplash.com/photo-1599488615731-7e5c2823ff28?auto=format&fit=crop&w=400&q=80"
+    },
+    {
+      "id": "menu-5",
+      "name": "Crispy Paneer Tikka",
+      "description": "Char-grilled cottage cheese cubes with bell peppers and onions",
+      "price": 170,
+      "category": "Starters",
+      "available": true,
+      "isVeg": true,
+      "image": "https://images.unsplash.com/photo-1567184109-7756f7e44a4e?auto=format&fit=crop&w=400&q=80"
+    },
+    {
+      "id": "menu-6",
+      "name": "Garlic Butter Naan",
+      "description": "Clay-oven baked leavened bread brushed with garlic butter",
+      "price": 45,
+      "category": "Breads",
+      "available": true,
+      "isVeg": true,
+      "image": "https://images.unsplash.com/photo-1626074353765-517a681e40be?auto=format&fit=crop&w=400&q=80"
+    },
+    {
+      "id": "menu-7",
+      "name": "Fresh Mango Lassi",
+      "description": "Chilled sweet yogurt smoothie blended with ripe Alphonso mangoes",
+      "price": 70,
+      "category": "Beverages",
+      "available": true,
+      "isVeg": true,
+      "image": "https://images.unsplash.com/photo-1546173159-315724a31696?auto=format&fit=crop&w=400&q=80"
+    },
+    {
+      "id": "menu-8",
+      "name": "Warm Gulab Jamun (2 Pcs)",
+      "description": "Soft milk-solid dumplings soaked in rose and cardamom sugar syrup",
+      "price": 60,
+      "category": "Desserts",
+      "available": true,
+      "isVeg": true,
+      "image": "https://images.unsplash.com/photo-1601050690597-df0568f70950?auto=format&fit=crop&w=400&q=80"
+    }
+  ],
   "staff": [
     {
       "id": "user-admin-1",
-      "name": "Admin Manager",
-      "role": "admin",
-      "employeeId": "EMP-401",
       "password": "password123",
+      "lastLogoutAt": "2026-10-06T16:42:21.342Z",
+      "name": "Admin Manager",
+      "authorized": true,
+      "authorizedAt": "2026-10-06T14:17:28.732Z",
       "avatar": "https://images.unsplash.com/photo-1580489944761-15a19d654956?auto=format&fit=crop&w=150&q=80",
-      "phone": "+91 98444 55667",
       "active": true,
-      "authorized": true
+      "lastLoginAt": "2026-10-06T16:58:07.319Z",
+      "phone": "+91 98444 55667",
+      "employeeId": "EMP-401",
+      "role": "admin"
+    },
+    {
+      "id": "user-cashier-1",
+      "password": "password123",
+      "role": "cashier",
+      "lastLoginAt": "2026-10-06T16:42:25.577Z",
+      "lastLogoutAt": "2026-10-06T16:53:35.561Z",
+      "phone": "+91 98333 44556",
+      "employeeId": "EMP-301",
+      "authorizedAt": "2026-10-06T14:17:28.732Z",
+      "name": "Riya",
+      "active": true,
+      "authorized": true,
+      "avatar": "https://images.unsplash.com/photo-1494790108377-be9c29b29330?auto=format&fit=crop&w=150&q=80"
+    },
+    {
+      "id": "user-kitchen-1",
+      "lastLoginAt": "2026-10-06T15:29:03.608Z",
+      "lastLogoutAt": "2026-10-06T16:58:05.612Z",
+      "authorized": true,
+      "name": "Chef Suresh",
+      "phone": "+91 98222 33445",
+      "role": "kitchen",
+      "active": true,
+      "avatar": "https://images.unsplash.com/photo-1577219491135-ce391730fb2c?auto=format&fit=crop&w=150&q=80",
+      "authorizedAt": "2026-10-06T14:17:28.732Z",
+      "employeeId": "EMP-201",
+      "password": "password123"
+    },
+    {
+      "id": "user-waiter-1",
+      "authorizedAt": "2026-10-06T14:17:28.732Z",
+      "phone": "+91 98111 22334",
+      "name": "Ravi",
+      "authorized": true,
+      "password": "password123",
+      "lastLogoutAt": "2026-10-06T16:41:58.963Z",
+      "lastLoginAt": "2026-10-06T16:25:17.059Z",
+      "avatar": "https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=150&q=80",
+      "role": "waiter",
+      "active": true,
+      "employeeId": "EMP-101"
+    },
+    {
+      "id": "user-waiter-2",
+      "authorized": true,
+      "role": "waiter",
+      "phone": "+91 98111 22335",
+      "avatar": "https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?auto=format&fit=crop&w=150&q=80",
+      "authorizedAt": "2026-10-06T14:17:28.732Z",
+      "password": "password123",
+      "active": true,
+      "employeeId": "EMP-102",
+      "name": "Arun"
+    },
+    {
+      "id": "user-waiter-3",
+      "phone": "+91 98111 22336",
+      "name": "Meera",
+      "employeeId": "EMP-103",
+      "authorizedAt": "2026-10-06T14:17:28.732Z",
+      "password": "password123",
+      "authorized": true,
+      "avatar": "https://images.unsplash.com/photo-1544005313-94ddf0286df2?auto=format&fit=crop&w=150&q=80",
+      "role": "waiter",
+      "active": true
     }
   ],
   "settings": {
@@ -190,5 +349,22 @@
   "cancellations": [],
   "consumptions": [],
   "restockRecords": [],
-  "activities": []
+  "activities": [
+    {
+      "id": "act-1791305887319",
+      "type": "staff_login",
+      "title": "Staff login",
+      "description": "Admin Manager (ADMIN)",
+      "timestamp": "2026-10-06T16:58:07.319Z",
+      "iconType": "staff"
+    },
+    {
+      "id": "act-1791304785895",
+      "type": "staff_login",
+      "title": "Staff login",
+      "description": "Chef Suresh (KITCHEN)",
+      "timestamp": "2026-10-06T16:39:45.895Z",
+      "iconType": "staff"
+    }
+  ]
 }

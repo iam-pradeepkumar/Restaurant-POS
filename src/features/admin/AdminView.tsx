@@ -2096,9 +2096,9 @@ export const AdminView: React.FC = () => {
       {/* ================= LEFT SIDEBAR (as designed) ================= */}
       {/* Desktop Sidebar */}
       <aside className="w-72 bg-white border-r border-slate-200/90 hidden lg:flex flex-col justify-between p-6 shrink-0 sticky top-0 h-screen min-h-screen overflow-y-auto select-none">
-        <div className="space-y-6">
+        <div className="space-y-6 flex-1 flex flex-col">
           {/* Logo & Brand */}
-          <div className="flex items-center gap-3 px-2 py-2.5">
+          <div className="flex items-center gap-3 px-2 py-3">
             <BrandLogo
               logoUrl={settings.logoUrl}
               alt={settings.restaurantName || 'Logo'}
@@ -2113,20 +2113,24 @@ export const AdminView: React.FC = () => {
             </div>
           </div>
 
-          {/* Navigation Links */}
-          <nav className="space-y-2">
+          {/* Navigation Links (Enhanced height and touch target) */}
+          <nav className="space-y-3 flex-1">
             {navItems.map((item) => {
               const isActive = activeTab === item.id;
               return (
                 <button
                   key={item.id}
                   onClick={() => setActiveTab(item.id)}
-                  className={`w-full flex items-center justify-between px-4 py-3.5 rounded-2xl text-[13px] font-bold transition-all cursor-pointer select-none outline-none focus:outline-none focus:ring-0 focus-visible:outline-none focus-visible:ring-0 active:outline-none ring-0 border ${
+                  className={`w-full flex items-center justify-between px-4 py-3.5 rounded-2xl text-[14px] font-bold transition-all cursor-pointer select-none outline-none focus:outline-none focus:ring-0 focus-visible:outline-none focus-visible:ring-0 active:outline-none active:ring-0 ring-0 border ${
                     isActive
                       ? 'bg-emerald-50 text-emerald-800 shadow-2xs font-black border-emerald-200/90'
                       : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900 border-transparent'
                   }`}
-                  style={{ WebkitTapHighlightColor: 'transparent', outline: 'none' }}
+                  style={{
+                    WebkitTapHighlightColor: 'transparent',
+                    outline: 'none',
+                    boxShadow: 'none',
+                  }}
                 >
                   <div className="flex items-center gap-3.5">
                     <span className={isActive ? 'text-emerald-600' : 'text-slate-400'}>
@@ -2143,20 +2147,21 @@ export const AdminView: React.FC = () => {
           </nav>
         </div>
 
-        {/* Sidebar Footer */}
+        {/* Sidebar Footer (Sole dedicated Sign Out in bottom left) */}
         <div className="pt-4 border-t border-slate-100 space-y-2">
           <div className="p-3.5 bg-slate-50 rounded-2xl border border-slate-200/80 flex items-center justify-between">
-            <div className="min-w-0">
+            <div className="min-w-0 pr-2">
               <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">Logged In As</span>
               <span className="text-xs font-bold text-slate-900 truncate block">{currentUser?.name || 'Administrator'}</span>
             </div>
             <button
               onClick={logout}
               title="Sign Out"
-              className="p-2 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-xl transition-colors cursor-pointer outline-none focus:outline-none focus:ring-0"
-              style={{ WebkitTapHighlightColor: 'transparent', outline: 'none' }}
+              className="px-2.5 py-1.5 text-xs font-bold text-rose-600 bg-rose-50 hover:bg-rose-100 rounded-xl transition-colors cursor-pointer outline-none focus:outline-none focus:ring-0 flex items-center gap-1.5 shrink-0"
+              style={{ WebkitTapHighlightColor: 'transparent', outline: 'none', boxShadow: 'none' }}
             >
-              <LogOut className="w-4.5 h-4.5" />
+              <LogOut className="w-4 h-4 text-rose-600" />
+              <span>Logout</span>
             </button>
           </div>
         </div>
@@ -2543,17 +2548,17 @@ export const AdminView: React.FC = () => {
                   </div>
 
                   {orders.length === 0 ? (
-                    <div className="py-12 flex flex-col items-center justify-center text-center text-slate-400 my-auto">
+                    <div className="mt-4 pt-2 flex flex-col items-center justify-center text-center text-slate-400">
                       <div className="w-10 h-10 rounded-xl bg-slate-50 border border-slate-200 flex items-center justify-center mb-2.5 text-slate-400">
                         <ClipboardList className="w-5 h-5" />
                       </div>
-                      <p className="text-xs font-bold text-slate-700">No Orders Placed Yet</p>
+                      <p className="text-xs font-bold text-slate-700">No Recent Orders</p>
                       <p className="text-[11px] text-slate-400 mt-1 max-w-[200px] leading-relaxed">
-                        Orders taken by waiters or billed directly will appear here immediately.
+                        No orders placed yet. Orders taken by waiters or billed directly will appear here immediately.
                       </p>
                     </div>
                   ) : (
-                    <div className="divide-y divide-slate-100 my-2 text-xs">
+                    <div className="divide-y divide-slate-100 mt-2 text-xs">
                       {orders.slice(0, 5).map((ord) => {
                         const total = ord.items.reduce((s, i) => s + i.price * i.quantity, 0);
                         const statusStyles: Record<string, string> = {
@@ -2610,17 +2615,17 @@ export const AdminView: React.FC = () => {
                   </div>
 
                   {topSellingDishes.length === 0 ? (
-                    <div className="py-12 flex flex-col items-center justify-center text-center text-slate-400 my-auto">
+                    <div className="mt-4 pt-2 flex flex-col items-center justify-center text-center text-slate-400">
                       <div className="w-10 h-10 rounded-xl bg-slate-50 border border-slate-200 flex items-center justify-center mb-2.5 text-slate-400">
                         <UtensilsCrossed className="w-5 h-5" />
                       </div>
-                      <p className="text-xs font-bold text-slate-700">No Sales Data Yet</p>
+                      <p className="text-xs font-bold text-slate-700">No Top Selling Items</p>
                       <p className="text-[11px] text-slate-400 mt-1 max-w-[200px] leading-relaxed">
-                        Top dishes will be automatically ranked as orders are completed and billed.
+                        No sales recorded yet. Popular dishes will be automatically ranked as orders are completed and billed.
                       </p>
                     </div>
                   ) : (
-                    <div className="space-y-3 my-2">
+                    <div className="space-y-3 mt-2">
                       {topSellingDishes.map((dish) => (
                         <div key={dish.rank} className="space-y-1">
                           <div className="flex items-center justify-between text-xs">
@@ -2663,7 +2668,7 @@ export const AdminView: React.FC = () => {
                   </div>
 
                   {stock.length === 0 ? (
-                    <div className="py-12 flex flex-col items-center justify-center text-center text-slate-400 my-auto">
+                    <div className="mt-4 pt-2 flex flex-col items-center justify-center text-center text-slate-400">
                       <div className="w-10 h-10 rounded-xl bg-slate-50 border border-slate-200 flex items-center justify-center mb-2.5 text-slate-400">
                         <Boxes className="w-5 h-5" />
                       </div>
@@ -2673,17 +2678,17 @@ export const AdminView: React.FC = () => {
                       </p>
                     </div>
                   ) : lowStockCount === 0 ? (
-                    <div className="py-12 flex flex-col items-center justify-center text-center text-slate-400 my-auto">
+                    <div className="mt-4 pt-2 flex flex-col items-center justify-center text-center text-slate-400">
                       <div className="w-10 h-10 rounded-xl bg-emerald-50 border border-emerald-200 flex items-center justify-center mb-2.5 text-emerald-600">
                         <CheckCircle2 className="w-5 h-5" />
                       </div>
-                      <p className="text-xs font-bold text-slate-800">All Stock Levels Healthy</p>
+                      <p className="text-xs font-bold text-slate-800">No Low Stock Alerts</p>
                       <p className="text-[11px] text-slate-400 mt-1 max-w-[200px] leading-relaxed">
-                        All {stock.length} inventory items are well above their minimum alert levels.
+                        All {stock.length} inventory items are healthy and well above minimum alert levels.
                       </p>
                     </div>
                   ) : (
-                    <div className="divide-y divide-slate-100 my-2 text-xs">
+                    <div className="divide-y divide-slate-100 mt-2 text-xs">
                       {stock
                         .filter((stk) => stk.quantity <= stk.alertLevel)
                         .slice(0, 5)
@@ -2740,7 +2745,7 @@ export const AdminView: React.FC = () => {
                   </div>
 
                   {activities.length === 0 ? (
-                    <div className="py-12 flex flex-col items-center justify-center text-center text-slate-400 my-auto">
+                    <div className="mt-4 pt-2 flex flex-col items-center justify-center text-center text-slate-400">
                       <div className="w-10 h-10 rounded-xl bg-slate-50 border border-slate-200 flex items-center justify-center mb-2.5 text-slate-400">
                         <Clock className="w-5 h-5" />
                       </div>
@@ -4320,7 +4325,7 @@ export const AdminView: React.FC = () => {
                 <div className="flex flex-wrap items-center gap-2 w-full lg:w-auto">
                   <button
                     onClick={authorizeAllStaff}
-                    className="px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-black text-xs flex items-center gap-1.5 shadow-xs transition-all active:scale-95 cursor-pointer"
+                    className="px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-black text-xs flex items-center gap-1.5 shadow-xs transition-colors cursor-pointer"
                     title="Grant dashboard access to all waiters, kitchen, and cashiers for morning shift"
                   >
                     <ShieldCheck className="w-4 h-4" />
@@ -4490,7 +4495,7 @@ export const AdminView: React.FC = () => {
 
                             <button
                               onClick={() => toggleStaffAuthorization(member.id, true)}
-                              className="px-3 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-black flex items-center gap-1 shadow-xs cursor-pointer transition-all active:scale-95"
+                              className="px-3 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-black flex items-center gap-1 shadow-xs cursor-pointer transition-colors"
                               title="Authorize shift: allow this staff member to log in and access their dashboard"
                             >
                               <ShieldCheck className="w-3.5 h-3.5" />
@@ -4538,7 +4543,7 @@ export const AdminView: React.FC = () => {
                         setModalReportType(reportsSubTab);
                         setShowMonthlyDownloadModal(true);
                       }}
-                      className="px-3.5 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-xs flex items-center gap-2 shadow-xs transition-all active:scale-95 cursor-pointer"
+                      className="px-3.5 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-xs flex items-center gap-2 shadow-xs transition-colors cursor-pointer"
                     >
                       <Calendar className="w-4 h-4 text-emerald-200" />
                       <span>Download Monthly Report</span>

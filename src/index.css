@@ -4,6 +4,20 @@
   body {
     font-family: 'Inter', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, sans-serif;
   }
+
+  /* Eliminate browser black outline blink on buttons and interactive elements */
+  button,
+  button:focus,
+  button:focus-visible,
+  button:active,
+  [role="button"] {
+    outline: none !important;
+    -webkit-tap-highlight-color: transparent !important;
+  }
+}
+
+button:focus-visible {
+  outline: none !important;
 }
 
 /* Custom scrollbars */
