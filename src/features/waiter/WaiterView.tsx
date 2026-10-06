@@ -1099,12 +1099,10 @@ export const WaiterView: React.FC = () => {
 
             {/* Menu Items List */}
             {menu.length === 0 ? (
-              <div className="bg-white rounded-2xl p-6 text-center space-y-3 border border-slate-200">
+              <div className="bg-white rounded-2xl p-6 text-center space-y-2 border border-slate-200">
                 <UtensilsCrossed className="w-10 h-10 text-slate-300 mx-auto" />
                 <p className="text-xs font-bold text-slate-700">No dishes on menu</p>
-                <Button variant="primary" size="sm" onClick={loadStarterMenu} leftIcon={<Sparkle className="w-4 h-4" />}>
-                  Load Starter Menu
-                </Button>
+                <p className="text-[11px] text-slate-400">Ask Admin to add items in Menu Management.</p>
               </div>
             ) : filteredMenu.length === 0 ? (
               <div className="bg-white rounded-2xl p-6 text-center text-xs text-slate-500 border border-slate-200">

@@ -211,6 +211,21 @@ const STORAGE_KEYS = {
   CANCELLATIONS: 'gl_pos_v5_cancellations',
 };
 
+// Purge any stale mock data previously cached in browser localStorage on Render or other domains
+const MOCK_CLEANSED_FLAG = 'vaananba_mock_purged_v2';
+if (typeof window !== 'undefined') {
+  try {
+    if (localStorage.getItem(MOCK_CLEANSED_FLAG) !== 'true') {
+      localStorage.removeItem(STORAGE_KEYS.MENU);
+      localStorage.removeItem(STORAGE_KEYS.STOCK);
+      localStorage.removeItem(STORAGE_KEYS.ORDERS);
+      localStorage.removeItem(STORAGE_KEYS.BILLS);
+      localStorage.removeItem(STORAGE_KEYS.PAYMENTS);
+      localStorage.setItem(MOCK_CLEANSED_FLAG, 'true');
+    }
+  } catch {}
+}
+
 const RestaurantContext = createContext<RestaurantContextType | undefined>(undefined);
 
 export const RestaurantProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
@@ -521,14 +536,12 @@ export const RestaurantProvider: React.FC<{ children: React.ReactNode }> = ({ ch
       'menu',
       (remoteMenu) => {
         if (!isSubscribed) return;
-        if (remoteMenu.length > 0) {
-          const filtered = remoteMenu.filter((m) => !deletedIdsRef.current.has(m.id));
-          setMenu((prev) => {
-            if (JSON.stringify(prev) === JSON.stringify(filtered)) return prev;
-            localStorage.setItem(STORAGE_KEYS.MENU, JSON.stringify(filtered));
-            return filtered;
-          });
-        }
+        const filtered = remoteMenu.filter((m) => !deletedIdsRef.current.has(m.id));
+        setMenu((prev) => {
+          if (JSON.stringify(prev) === JSON.stringify(filtered)) return prev;
+          localStorage.setItem(STORAGE_KEYS.MENU, JSON.stringify(filtered));
+          return filtered;
+        });
       }
     );
 
@@ -698,15 +711,13 @@ export const RestaurantProvider: React.FC<{ children: React.ReactNode }> = ({ ch
       }
 
       if (Array.isArray(data.bills)) {
-        if (data.bills.length > 0 || isExplicitReset) {
-          setBills((prev) => {
-            if (JSON.stringify(prev) === JSON.stringify(data.bills)) return prev;
-            try {
-              localStorage.setItem(STORAGE_KEYS.BILLS, JSON.stringify(data.bills));
-            } catch {}
-            return data.bills;
-          });
-        }
+        setBills((prev) => {
+          if (JSON.stringify(prev) === JSON.stringify(data.bills)) return prev;
+          try {
+            localStorage.setItem(STORAGE_KEYS.BILLS, JSON.stringify(data.bills));
+          } catch {}
+          return data.bills;
+        });
       }
       if (Array.isArray(data.tables) && (data.tables.length > 0 || isExplicitReset)) {
         const filtered = data.tables.filter((t: Table) => !deletedIdsRef.current.has(t.id));
@@ -720,20 +731,18 @@ export const RestaurantProvider: React.FC<{ children: React.ReactNode }> = ({ ch
         });
       }
       if (Array.isArray(data.payments)) {
-        if (data.payments.length > 0 || isExplicitReset) {
-          const sorted = [...data.payments].sort(
-            (a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime()
-          );
-          setPayments((prev) => {
-            if (JSON.stringify(prev) === JSON.stringify(sorted)) return prev;
-            try {
-              localStorage.setItem(STORAGE_KEYS.PAYMENTS, JSON.stringify(sorted));
-            } catch {}
-            return sorted;
-          });
-        }
+        const sorted = [...data.payments].sort(
+          (a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime()
+        );
+        setPayments((prev) => {
+          if (JSON.stringify(prev) === JSON.stringify(sorted)) return prev;
+          try {
+            localStorage.setItem(STORAGE_KEYS.PAYMENTS, JSON.stringify(sorted));
+          } catch {}
+          return sorted;
+        });
       }
-      if (Array.isArray(data.stock) && (data.stock.length > 0 || isExplicitReset)) {
+      if (Array.isArray(data.stock)) {
         setStock((prev) => {
           if (JSON.stringify(prev) === JSON.stringify(data.stock)) return prev;
           try {
@@ -742,7 +751,7 @@ export const RestaurantProvider: React.FC<{ children: React.ReactNode }> = ({ ch
           return data.stock;
         });
       }
-      if (Array.isArray(data.menu) && (data.menu.length > 0 || isExplicitReset)) {
+      if (Array.isArray(data.menu)) {
         const filtered = data.menu.filter((m: MenuItem) => !deletedIdsRef.current.has(m.id));
         setMenu((prev) => {
           if (JSON.stringify(prev) === JSON.stringify(filtered)) return prev;
@@ -763,59 +772,49 @@ export const RestaurantProvider: React.FC<{ children: React.ReactNode }> = ({ ch
         });
       }
       if (Array.isArray(data.expenses)) {
-        if (data.expenses.length > 0 || isExplicitReset) {
-          setExpenses((prev) => {
-            if (JSON.stringify(prev) === JSON.stringify(data.expenses)) return prev;
-            try {
-              localStorage.setItem(STORAGE_KEYS.EXPENSES, JSON.stringify(data.expenses));
-            } catch {}
-            return data.expenses;
-          });
-        }
+        setExpenses((prev) => {
+          if (JSON.stringify(prev) === JSON.stringify(data.expenses)) return prev;
+          try {
+            localStorage.setItem(STORAGE_KEYS.EXPENSES, JSON.stringify(data.expenses));
+          } catch {}
+          return data.expenses;
+        });
       }
       if (Array.isArray(data.cancellations)) {
-        if (data.cancellations.length > 0 || isExplicitReset) {
-          setCancellations((prev) => {
-            if (JSON.stringify(prev) === JSON.stringify(data.cancellations)) return prev;
-            try {
-              localStorage.setItem(STORAGE_KEYS.CANCELLATIONS, JSON.stringify(data.cancellations));
-            } catch {}
-            return data.cancellations;
-          });
-        }
+        setCancellations((prev) => {
+          if (JSON.stringify(prev) === JSON.stringify(data.cancellations)) return prev;
+          try {
+            localStorage.setItem(STORAGE_KEYS.CANCELLATIONS, JSON.stringify(data.cancellations));
+          } catch {}
+          return data.cancellations;
+        });
       }
       if (Array.isArray(data.consumptions)) {
-        if (data.consumptions.length > 0 || isExplicitReset) {
-          setConsumptions((prev) => {
-            if (JSON.stringify(prev) === JSON.stringify(data.consumptions)) return prev;
-            try {
-              localStorage.setItem(STORAGE_KEYS.CONSUMPTIONS, JSON.stringify(data.consumptions));
-            } catch {}
-            return data.consumptions;
-          });
-        }
+        setConsumptions((prev) => {
+          if (JSON.stringify(prev) === JSON.stringify(data.consumptions)) return prev;
+          try {
+            localStorage.setItem(STORAGE_KEYS.CONSUMPTIONS, JSON.stringify(data.consumptions));
+          } catch {}
+          return data.consumptions;
+        });
       }
       if (Array.isArray(data.restockRecords)) {
-        if (data.restockRecords.length > 0 || isExplicitReset) {
-          setRestockRecords((prev) => {
-            if (JSON.stringify(prev) === JSON.stringify(data.restockRecords)) return prev;
-            try {
-              localStorage.setItem(STORAGE_KEYS.RESTOCK, JSON.stringify(data.restockRecords));
-            } catch {}
-            return data.restockRecords;
-          });
-        }
+        setRestockRecords((prev) => {
+          if (JSON.stringify(prev) === JSON.stringify(data.restockRecords)) return prev;
+          try {
+            localStorage.setItem(STORAGE_KEYS.RESTOCK, JSON.stringify(data.restockRecords));
+          } catch {}
+          return data.restockRecords;
+        });
       }
       if (Array.isArray(data.activities)) {
-        if (data.activities.length > 0 || isExplicitReset) {
-          setActivities((prev) => {
-            if (JSON.stringify(prev) === JSON.stringify(data.activities)) return prev;
-            try {
-              localStorage.setItem(STORAGE_KEYS.ACTIVITIES, JSON.stringify(data.activities));
-            } catch {}
-            return data.activities;
-          });
-        }
+        setActivities((prev) => {
+          if (JSON.stringify(prev) === JSON.stringify(data.activities)) return prev;
+          try {
+            localStorage.setItem(STORAGE_KEYS.ACTIVITIES, JSON.stringify(data.activities));
+          } catch {}
+          return data.activities;
+        });
       }
       if (data.settings && typeof data.settings === 'object') {
         setSettings((prev) => {
@@ -3615,22 +3614,30 @@ export const RestaurantProvider: React.FC<{ children: React.ReactNode }> = ({ ch
   );
 
   const loadStarterMenu = useCallback(() => {
-    setMenu(STARTER_MENU_ITEMS);
-    broadcastSync({ menu: STARTER_MENU_ITEMS });
-    batchSaveDocuments('menu', STARTER_MENU_ITEMS);
-    addToast({
-      title: 'Starter Menu Loaded',
-      message: '9 popular dishes loaded into menu.',
-      type: 'success',
-    });
-  }, [broadcastSync, addToast]);
+    // Mock dishes removed as per requirement
+  }, []);
 
   // Staff Actions
   const addStaff = useCallback(
     (user: Omit<User, 'id'>): User => {
+      const trimmedEmpId = user.employeeId.trim().toUpperCase();
+      const existing = staff.find(
+        (s) => s.employeeId.trim().toUpperCase() === trimmedEmpId
+      );
+      if (existing) {
+        addToast({
+          title: 'Duplicate Employee ID',
+          message: `Employee ID "${trimmedEmpId}" is already registered to ${existing.name}. Employee IDs must be unique.`,
+          type: 'error',
+        });
+        throw new Error(`Employee ID "${trimmedEmpId}" is already registered.`);
+      }
+
       const newUser: User = {
         ...user,
         id: `user-${Date.now()}`,
+        employeeId: trimmedEmpId,
+        avatar: user.avatar?.trim() || '',
       };
       deletedIdsRef.current.delete(newUser.id);
       const updatedStaff = [...staff, newUser];
@@ -3649,6 +3656,21 @@ export const RestaurantProvider: React.FC<{ children: React.ReactNode }> = ({ ch
 
   const updateStaff = useCallback(
     (id: string, updates: Partial<User>) => {
+      if (updates.employeeId) {
+        const trimmedEmpId = updates.employeeId.trim().toUpperCase();
+        const existing = staff.find(
+          (s) => s.id !== id && s.employeeId.trim().toUpperCase() === trimmedEmpId
+        );
+        if (existing) {
+          addToast({
+            title: 'Duplicate Employee ID',
+            message: `Employee ID "${trimmedEmpId}" is already assigned to ${existing.name}. Employee IDs must be unique.`,
+            type: 'error',
+          });
+          return;
+        }
+        updates.employeeId = trimmedEmpId;
+      }
       let savedStaff: User | undefined;
       const updatedStaff = staff.map((s) => {
         if (s.id === id) {
@@ -3663,7 +3685,7 @@ export const RestaurantProvider: React.FC<{ children: React.ReactNode }> = ({ ch
         saveDocument('staff', id, savedStaff as unknown as Record<string, unknown>);
       }
     },
-    [staff, broadcastSync]
+    [staff, broadcastSync, addToast]
   );
 
   const deleteStaff = useCallback(

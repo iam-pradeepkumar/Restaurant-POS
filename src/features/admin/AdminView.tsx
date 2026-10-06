@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import { useRestaurant } from '../../context/RestaurantContext';
+import { User, UserRole } from '../../types';
 import {
   LayoutDashboard,
   UtensilsCrossed,
@@ -79,8 +80,6 @@ import {
   MenuCategory,
   StockItem,
   StockCategory,
-  User,
-  UserRole,
   OrderStatus,
   Order,
   Table,
@@ -385,9 +384,7 @@ export const AdminView: React.FC = () => {
   const [newStaffId, setNewStaffId] = useState('EMP-104');
   const [newStaffPassword, setNewStaffPassword] = useState('password123');
   const [newStaffPhone, setNewStaffPhone] = useState('+91 98111 22337');
-  const [newStaffAvatar, setNewStaffAvatar] = useState(
-    'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=150&q=80'
-  );
+  const [newStaffAvatar, setNewStaffAvatar] = useState('');
 
   const [staffToEdit, setStaffToEdit] = useState<User | null>(null);
   const [editStaffName, setEditStaffName] = useState('');
@@ -635,11 +632,17 @@ export const AdminView: React.FC = () => {
         : defaultRole === 'cashier'
         ? 'EMP-30'
         : 'EMP-40';
-    setNewStaffId(`${prefix}${countInRole}`);
+    let candidateNum = countInRole;
+    let candidateId = `${prefix}${candidateNum}`;
+    while (staff.some((s) => s.employeeId?.toUpperCase() === candidateId.toUpperCase())) {
+      candidateNum++;
+      candidateId = `${prefix}${candidateNum}`;
+    }
+    setNewStaffId(candidateId);
     setNewStaffName('');
     setNewStaffPassword('password123');
     setNewStaffPhone('+91 98111 22338');
-    setNewStaffAvatar('https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=150&q=80');
+    setNewStaffAvatar('');
     setShowAddStaffModal(true);
   };
 
@@ -650,7 +653,7 @@ export const AdminView: React.FC = () => {
     setEditStaffId(member.employeeId);
     setEditStaffPassword(member.password || 'password123');
     setEditStaffPhone(member.phone || '+91 ');
-    setEditStaffAvatar(member.avatar || 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=150&q=80');
+    setEditStaffAvatar(member.avatar || '');
   };
 
   const handleOpenRestockModal = (stk: StockItem) => {
@@ -2849,14 +2852,11 @@ export const AdminView: React.FC = () => {
                   <div>
                     <h3 className="text-base font-bold text-slate-900">Menu is Empty</h3>
                     <p className="text-xs text-slate-500 mt-1 max-w-sm mx-auto">
-                      No dummy dishes are loaded. You can add dishes individually or load the 9 starter restaurant dishes with 1 click.
+                      No dishes in the menu yet. Click below to add your restaurant dishes with prices, categories, and descriptions.
                     </p>
                   </div>
-                  <div className="flex justify-center gap-3 pt-2">
-                    <Button variant="primary" size="sm" onClick={loadStarterMenu} leftIcon={<Sparkle className="w-4 h-4" />}>
-                      Load Starter Menu (9 Dishes)
-                    </Button>
-                    <Button variant="outline" size="sm" onClick={handleOpenAddMenu} leftIcon={<Plus className="w-4 h-4" />}>
+                  <div className="flex justify-center pt-2">
+                    <Button variant="primary" size="sm" onClick={handleOpenAddMenu} leftIcon={<Plus className="w-4 h-4" />}>
                       Add New Dish
                     </Button>
                   </div>
@@ -3907,18 +3907,10 @@ export const AdminView: React.FC = () => {
                       <Button
                         variant="outline"
                         size="sm"
-                        onClick={() => handleOpenConsumeModal()}
+                        onClick={handleOpenConsumeModal}
                         leftIcon={<UtensilsCrossed className="w-3.5 h-3.5 text-amber-600" />}
                       >
                         Log Usage
-                      </Button>
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        onClick={loadStarterStock}
-                        leftIcon={<Sparkle className="w-3.5 h-3.5 text-amber-500" />}
-                      >
-                        Load Essential Stock
                       </Button>
                       <Button
                         variant="outline"
@@ -3948,14 +3940,11 @@ export const AdminView: React.FC = () => {
                       <div>
                         <h3 className="text-base font-bold text-slate-900">No Stock Items in Kitchen</h3>
                         <p className="text-xs text-slate-500 mt-1 max-w-sm mx-auto">
-                          Add ingredients with unit prices and threshold levels, or click below to load essential kitchen ingredients automatically.
+                          Add ingredients with unit prices and threshold levels to monitor low-stock levels and track consumption.
                         </p>
                       </div>
-                      <div className="flex justify-center gap-3 pt-2">
-                        <Button variant="primary" size="sm" onClick={loadStarterStock} leftIcon={<Sparkle className="w-4 h-4" />}>
-                          Load Essential Ingredients
-                        </Button>
-                        <Button variant="outline" size="sm" onClick={() => setShowAddStockModal(true)} leftIcon={<Plus className="w-4 h-4" />}>
+                      <div className="flex justify-center pt-2">
+                        <Button variant="primary" size="sm" onClick={() => setShowAddStockModal(true)} leftIcon={<Plus className="w-4 h-4" />}>
                           Add Stock Item
                         </Button>
                       </div>
@@ -4380,11 +4369,17 @@ export const AdminView: React.FC = () => {
                       <div>
                         <div className="flex items-start justify-between gap-2">
                           <div className="flex items-center gap-3">
-                            <img
-                              src={member.avatar || 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=150&q=80'}
-                              alt={member.name}
-                              className="w-12 h-12 rounded-2xl object-cover border border-slate-200 shadow-2xs"
-                            />
+                            {member.avatar ? (
+                              <img
+                                src={member.avatar}
+                                alt={member.name}
+                                className="w-12 h-12 rounded-2xl object-cover border border-slate-200 shadow-2xs shrink-0"
+                              />
+                            ) : (
+                              <div className="w-12 h-12 rounded-2xl bg-slate-100 border border-slate-200 flex items-center justify-center text-slate-400 shadow-2xs shrink-0">
+                                <Users2 className="w-6 h-6 text-slate-400" />
+                              </div>
+                            )}
                             <div>
                               <h4 className="font-bold text-slate-900 text-sm">{member.name}</h4>
                               <span className={`inline-block text-[10px] font-bold px-2 py-0.5 rounded-md border mt-0.5 uppercase tracking-wider ${roleBadgeColor}`}>
@@ -6483,11 +6478,17 @@ export const AdminView: React.FC = () => {
                   Staff Photo (Upload or Change)
                 </label>
                 <div className="flex items-center gap-3">
-                  <img
-                    src={editStaffAvatar || 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=150&q=80'}
-                    alt="Staff preview"
-                    className="w-14 h-14 rounded-2xl object-cover border-2 border-emerald-500 shadow-2xs shrink-0"
-                  />
+                  {editStaffAvatar ? (
+                    <img
+                      src={editStaffAvatar}
+                      alt="Staff preview"
+                      className="w-14 h-14 rounded-2xl object-cover border-2 border-emerald-500 shadow-2xs shrink-0"
+                    />
+                  ) : (
+                    <div className="w-14 h-14 rounded-2xl bg-slate-100 border-2 border-dashed border-slate-300 flex items-center justify-center text-slate-400 shadow-2xs shrink-0">
+                      <Users2 className="w-7 h-7 text-slate-400" />
+                    </div>
+                  )}
                   <div className="flex-1 space-y-1.5">
                     <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold cursor-pointer transition-colors border border-slate-200">
                       <Camera className="w-3.5 h-3.5 text-emerald-600" />
@@ -6524,13 +6525,23 @@ export const AdminView: React.FC = () => {
                 className="flex-1"
                 onClick={() => {
                   if (editStaffName.trim() && editStaffId.trim()) {
+                    const trimmedId = editStaffId.trim().toUpperCase();
+                    const conflict = staff.find((s) => s.id !== staffToEdit.id && s.employeeId?.toUpperCase() === trimmedId);
+                    if (conflict) {
+                      addToast({
+                        title: 'Duplicate Employee ID',
+                        message: `Employee ID "${trimmedId}" is already assigned to ${conflict.name}. Employee IDs must be unique.`,
+                        type: 'error',
+                      });
+                      return;
+                    }
                     updateStaff(staffToEdit.id, {
                       name: editStaffName.trim(),
                       role: editStaffRole,
-                      employeeId: editStaffId.trim(),
+                      employeeId: trimmedId,
                       password: editStaffPassword.trim(),
                       phone: editStaffPhone.trim(),
-                      avatar: editStaffAvatar.trim() || staffToEdit.avatar,
+                      avatar: editStaffAvatar.trim(),
                     });
                     addToast({
                       title: 'Staff Member Updated',
@@ -7647,8 +7658,17 @@ export const AdminView: React.FC = () => {
                   value={newStaffId}
                   onChange={(e) => setNewStaffId(e.target.value.toUpperCase())}
                   placeholder="e.g. EMP-501"
-                  className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-mono uppercase font-bold text-slate-900"
+                  className={`w-full p-2.5 bg-slate-50 border rounded-xl text-xs font-mono uppercase font-bold text-slate-900 ${
+                    staff.some((s) => s.employeeId?.toUpperCase() === newStaffId.trim().toUpperCase())
+                      ? 'border-rose-400 ring-1 ring-rose-400 bg-rose-50/30'
+                      : 'border-slate-200'
+                  }`}
                 />
+                {newStaffId.trim() && staff.some((s) => s.employeeId?.toUpperCase() === newStaffId.trim().toUpperCase()) && (
+                  <p className="text-[11px] text-rose-600 font-semibold mt-1">
+                    ⚠️ Employee ID already registered. Each staff member must have a unique Employee ID.
+                  </p>
+                )}
               </div>
 
               <div>
@@ -7678,17 +7698,23 @@ export const AdminView: React.FC = () => {
                 />
               </div>
 
-              {/* Photo of Staff - Upload or Preset */}
+              {/* Photo of Staff - Upload or Empty Icon */}
               <div>
                 <label className="block text-xs font-semibold text-slate-700 mb-1">
                   Staff Photo (Camera or Upload)
                 </label>
                 <div className="flex items-center gap-3">
-                  <img
-                    src={newStaffAvatar || 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=150&q=80'}
-                    alt="Staff preview"
-                    className="w-14 h-14 rounded-2xl object-cover border-2 border-emerald-500 shadow-2xs shrink-0"
-                  />
+                  {newStaffAvatar ? (
+                    <img
+                      src={newStaffAvatar}
+                      alt="Staff preview"
+                      className="w-14 h-14 rounded-2xl object-cover border-2 border-emerald-500 shadow-2xs shrink-0"
+                    />
+                  ) : (
+                    <div className="w-14 h-14 rounded-2xl bg-slate-100 border-2 border-dashed border-slate-300 flex items-center justify-center text-slate-400 shadow-2xs shrink-0">
+                      <Users2 className="w-7 h-7 text-slate-400" />
+                    </div>
+                  )}
                   <div className="flex-1 space-y-1.5">
                     <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold cursor-pointer transition-colors border border-slate-200">
                       <Camera className="w-3.5 h-3.5 text-emerald-600" />
@@ -7704,7 +7730,7 @@ export const AdminView: React.FC = () => {
                       type="text"
                       value={newStaffAvatar}
                       onChange={(e) => setNewStaffAvatar(e.target.value)}
-                      placeholder="Or paste image URL"
+                      placeholder="Or paste image URL (optional)"
                       className="w-full p-1.5 bg-slate-50 border border-slate-200 rounded-lg text-[11px]"
                     />
                   </div>
@@ -7720,27 +7746,39 @@ export const AdminView: React.FC = () => {
                 variant="primary"
                 className="flex-1"
                 onClick={() => {
-                  if (newStaffName.trim() && newStaffId.trim()) {
-                    addStaff({
-                      name: newStaffName.trim(),
-                      role: newStaffRole,
-                      employeeId: newStaffId.trim().toUpperCase(),
-                      password: newStaffPassword.trim() || 'password123',
-                      phone: newStaffPhone.trim() || '+91 98000 00000',
-                      active: true,
-                      avatar: newStaffAvatar.trim() || 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=150&q=80',
-                    });
-                    addToast({
-                      title: 'Staff Member Created',
-                      message: `${newStaffName} (${newStaffRole.toUpperCase()}) created with ID: ${newStaffId.trim().toUpperCase()}`,
-                      type: 'success',
-                    });
-                    setNewStaffName('');
-                    setNewStaffId('');
-                    setNewStaffPassword('password123');
-                    setNewStaffPhone('+91 ');
-                    setShowAddStaffModal(false);
+                  if (!newStaffName.trim()) {
+                    addToast({ title: 'Name Required', message: 'Please enter staff member name.', type: 'error' });
+                    return;
                   }
+                  if (!newStaffId.trim()) {
+                    addToast({ title: 'Employee ID Required', message: 'Please enter an Employee ID.', type: 'error' });
+                    return;
+                  }
+                  const empId = newStaffId.trim().toUpperCase();
+                  const duplicate = staff.find((s) => s.employeeId?.toUpperCase() === empId);
+                  if (duplicate) {
+                    addToast({
+                      title: 'Duplicate Employee ID',
+                      message: `Employee ID "${empId}" is already registered to ${duplicate.name}. Employee IDs must be unique.`,
+                      type: 'error',
+                    });
+                    return;
+                  }
+                  addStaff({
+                    name: newStaffName.trim(),
+                    role: newStaffRole,
+                    employeeId: empId,
+                    password: newStaffPassword.trim() || 'password123',
+                    phone: newStaffPhone.trim() || '+91 98000 00000',
+                    active: true,
+                    avatar: newStaffAvatar.trim(),
+                  });
+                  setNewStaffName('');
+                  setNewStaffId('');
+                  setNewStaffPassword('password123');
+                  setNewStaffPhone('+91 ');
+                  setNewStaffAvatar('');
+                  setShowAddStaffModal(false);
                 }}
               >
                 Create Staff

@@ -73,8 +73,8 @@ function getFreshInitialState(): ServerState {
       parties: [],
     })),
     payments: [],
-    stock: STARTER_STOCK_ITEMS,
-    menu: STARTER_MENU_ITEMS,
+    stock: [],
+    menu: [],
     staff: INITIAL_STAFF,
     settings: INITIAL_SETTINGS,
     expenses: [],
@@ -98,8 +98,8 @@ function loadServerState(): ServerState {
           bills: Array.isArray(parsed.bills) ? parsed.bills : [],
           tables: Array.isArray(parsed.tables) && parsed.tables.length > 0 ? parsed.tables : INITIAL_TABLES,
           payments: Array.isArray(parsed.payments) ? parsed.payments : [],
-          stock: Array.isArray(parsed.stock) && parsed.stock.length > 0 ? parsed.stock : STARTER_STOCK_ITEMS,
-          menu: Array.isArray(parsed.menu) && parsed.menu.length > 0 ? parsed.menu : STARTER_MENU_ITEMS,
+          stock: Array.isArray(parsed.stock) ? parsed.stock : [],
+          menu: Array.isArray(parsed.menu) ? parsed.menu : [],
           staff: Array.isArray(parsed.staff) && parsed.staff.length > 0 ? parsed.staff : INITIAL_STAFF,
           settings: parsed.settings || INITIAL_SETTINGS,
           expenses: Array.isArray(parsed.expenses) ? parsed.expenses : [],
@@ -223,15 +223,15 @@ app.post('/api/sync', (req: Request, res: Response) => {
 
   for (const col of collections) {
     if (updates[col] !== undefined) {
-      // Guard against accidentally overwriting existing non-empty array with empty array unless explicit wipe
+      // Guard only staff and tables from accidental uninitialized wipe (length === 0) unless explicit wipe
       if (
+        (col === 'staff' || col === 'tables') &&
         Array.isArray((serverState as any)[col]) &&
         (serverState as any)[col].length > 0 &&
         Array.isArray(updates[col]) &&
         updates[col].length === 0 &&
         !isExplicitWipe
       ) {
-        // Preserve non-empty state
         continue;
       }
       (serverState as any)[col] = updates[col];
