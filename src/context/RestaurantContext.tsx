@@ -1049,6 +1049,25 @@ export const RestaurantProvider: React.FC<{ children: React.ReactNode }> = ({ ch
           })
           .catch((err) => console.warn('[Sync] Server post error:', err));
 
+        // Dual-write to peer endpoint if on AI Studio preview URLs
+        try {
+          const isDevHost = window.location.origin.includes('ais-dev-');
+          const isPreHost = window.location.origin.includes('ais-pre-');
+          const peerSyncTarget = isDevHost
+            ? 'https://ais-pre-rwzkoiryptevhoowojcuc4-723218485407.asia-southeast1.run.app/api/sync'
+            : isPreHost
+            ? 'https://ais-dev-rwzkoiryptevhoowojcuc4-723218485407.asia-southeast1.run.app/api/sync'
+            : null;
+
+          if (peerSyncTarget) {
+            fetch(peerSyncTarget, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ ...syncBody, _isRelay: true }),
+            }).catch(() => {});
+          }
+        } catch {}
+
         if ('BroadcastChannel' in window) {
           const channel = new BroadcastChannel('vaa_nanba_pos_channel_v5');
           channel.postMessage({
@@ -3578,6 +3597,18 @@ export const RestaurantProvider: React.FC<{ children: React.ReactNode }> = ({ ch
     batchSaveDocuments('tables', INITIAL_TABLES);
 
     fetch('/api/reset-orders', { method: 'POST' }).catch(() => {});
+    try {
+      const isDevHost = window.location.origin.includes('ais-dev-');
+      const isPreHost = window.location.origin.includes('ais-pre-');
+      const peerResetTarget = isDevHost
+        ? 'https://ais-pre-rwzkoiryptevhoowojcuc4-723218485407.asia-southeast1.run.app/api/reset-orders'
+        : isPreHost
+        ? 'https://ais-dev-rwzkoiryptevhoowojcuc4-723218485407.asia-southeast1.run.app/api/reset-orders'
+        : null;
+      if (peerResetTarget) {
+        fetch(peerResetTarget, { method: 'POST', headers: { 'X-Relay': 'true' } }).catch(() => {});
+      }
+    } catch {}
 
     setOrders([]);
     setBills([]);

@@ -23,7 +23,9 @@ if (portIdx !== -1 && process.argv[portIdx + 1]) {
   if (!isNaN(p) && p > 0) resolvedPort = p;
 }
 const PORT = resolvedPort || 3000;
-const isProduction = process.env.NODE_ENV === 'production';
+const isProduction =
+  process.env.NODE_ENV === 'production' ||
+  process.env.RENDER === 'true';
 
 // Support JSON bodies up to 15MB
 app.use(express.json({ limit: '15mb' }));
@@ -188,6 +190,26 @@ app.get('/api/sync', (_req: Request, res: Response) => {
   });
 });
 
+// AI Studio multi-instance peer synchronization (bridges ais-dev and ais-pre instances)
+const PEER_ENDPOINTS = [
+  'https://ais-dev-rwzkoiryptevhoowojcuc4-723218485407.asia-southeast1.run.app',
+  'https://ais-pre-rwzkoiryptevhoowojcuc4-723218485407.asia-southeast1.run.app',
+];
+
+function relayToPeers(payload: any) {
+  if (payload._isRelay) return;
+  const relayBody = JSON.stringify({ ...payload, _isRelay: true });
+  for (const peer of PEER_ENDPOINTS) {
+    try {
+      fetch(`${peer}/api/sync`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: relayBody,
+      }).catch(() => {});
+    } catch {}
+  }
+}
+
 // 3. Multi-device broadcast mutation endpoint
 app.post('/api/sync', (req: Request, res: Response) => {
   const updates = req.body;
@@ -230,6 +252,11 @@ app.post('/api/sync', (req: Request, res: Response) => {
       ...serverState,
       extraEvent: updates.extraEvent,
     });
+
+    // Relay to peer instances if not already a relay
+    if (!updates._isRelay) {
+      relayToPeers(updates);
+    }
   }
 
   res.setHeader('Content-Type', 'application/json');
@@ -241,7 +268,8 @@ app.post('/api/sync', (req: Request, res: Response) => {
 });
 
 // 4. Reset orders endpoint for a pristine clean test slate
-app.post('/api/reset-orders', (_req: Request, res: Response) => {
+app.post('/api/reset-orders', (req: Request, res: Response) => {
+  const isRelay = req.headers['x-relay'] === 'true';
   serverState.orders = [];
   serverState.bills = [];
   serverState.payments = [];
@@ -265,6 +293,17 @@ app.post('/api/reset-orders', (_req: Request, res: Response) => {
     ...serverState,
   });
 
+  if (!isRelay) {
+    for (const peer of PEER_ENDPOINTS) {
+      try {
+        fetch(`${peer}/api/reset-orders`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'X-Relay': 'true' },
+        }).catch(() => {});
+      } catch {}
+    }
+  }
+
   res.setHeader('Content-Type', 'application/json');
   res.json({
     success: true,
@@ -276,21 +315,27 @@ app.post('/api/reset-orders', (_req: Request, res: Response) => {
 });
 
 async function startServer() {
-  if (!isProduction) {
-    // In dev: mount Vite middlewares inside Express
-    const { createServer: createViteServer } = await import('vite');
-    const vite = await createViteServer({
-      server: { middlewareMode: true },
-      appType: 'spa',
-    });
-    app.use(vite.middlewares);
-  } else {
-    // In production: serve built assets
-    const distPath = path.resolve(__dirname, 'dist');
+  const distPath = path.resolve(__dirname, 'dist');
+  const hasDist = fs.existsSync(path.join(distPath, 'index.html'));
+
+  if (isProduction || hasDist) {
+    // In production (Render Web Service): serve prebuilt Vite frontend assets
     app.use(express.static(distPath));
     app.get('*', (_req: Request, res: Response) => {
       res.sendFile(path.resolve(distPath, 'index.html'));
     });
+  } else {
+    // In dev: mount Vite middlewares inside Express with HMR and WS explicitly disabled
+    const { createServer: createViteServer } = await import('vite');
+    const vite = await createViteServer({
+      server: {
+        middlewareMode: true,
+        hmr: false,
+        ws: false,
+      },
+      appType: 'spa',
+    });
+    app.use(vite.middlewares);
   }
 
   app.listen(Number(PORT), '0.0.0.0', () => {

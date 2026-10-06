@@ -1,9 +1,12 @@
 services:
   - type: web
-    name: vaa-nanba-restaurant-pos
+    name: vaananba-pos
     runtime: node
-    buildCommand: npm install --legacy-peer-deps && npm run build
+    plan: free
+    buildCommand: npm install && npm run build
     startCommand: npm start
     envVars:
       - key: NODE_ENV
         value: production
+      - key: PORT
+        value: 3000
