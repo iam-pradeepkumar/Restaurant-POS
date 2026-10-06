@@ -948,21 +948,13 @@ export const BillingView: React.FC = () => {
           </div>
 
           {/* Live Multi-Device Sync Indicator */}
-          <button
-            onClick={() => {
-              refreshServerSync();
-              addToast({
-                title: 'Live Sync',
-                message: 'All bills, tables, and orders synchronized.',
-                type: 'info',
-              });
-            }}
-            title="Click to refresh tables and open bills from server"
-            className="inline-flex items-center gap-1.5 text-[11px] font-bold px-2.5 py-1.5 rounded-xl bg-emerald-900/60 hover:bg-emerald-900 border border-emerald-700/60 text-emerald-300 transition-colors cursor-pointer"
+          <div
+            title="System is always live synced"
+            className="inline-flex items-center gap-1.5 text-[11px] font-bold px-2.5 py-1.5 rounded-xl bg-emerald-900/60 border border-emerald-700/60 text-emerald-300"
           >
             <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
-            <span className="hidden sm:inline">Live Sync</span>
-          </button>
+            <span className="hidden sm:inline">Always Live Synced</span>
+          </div>
 
           {/* Direct Walk-in / Counter Order Button */}
           <button
