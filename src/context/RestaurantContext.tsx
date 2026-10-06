@@ -2035,12 +2035,23 @@ export const RestaurantProvider: React.FC<{ children: React.ReactNode }> = ({ ch
           (o) =>
             o.tableId === tableId &&
             o.partyId === targetParty.id &&
-            o.status !== 'Delivered'
+            o.status !== 'Cancelled' &&
+            (!o.billId || bills.find((b) => b.id === o.billId)?.status === 'Open')
         );
       }
       if (!existingOrder && existingBill && (existingBill.orderIds || []).length > 0) {
         existingOrder = orders.find(
-          (o) => (existingBill!.orderIds || []).includes(o.id) && o.status !== 'Delivered'
+          (o) =>
+            (existingBill!.orderIds || []).includes(o.id) &&
+            o.status !== 'Cancelled'
+        );
+      }
+      if (!existingOrder && table && (!table.parties || table.parties.length <= 1)) {
+        existingOrder = orders.find(
+          (o) =>
+            o.tableId === tableId &&
+            o.status !== 'Cancelled' &&
+            (!o.billId || bills.find((b) => b.id === o.billId)?.status === 'Open')
         );
       }
 
@@ -2054,28 +2065,23 @@ export const RestaurantProvider: React.FC<{ children: React.ReactNode }> = ({ ch
 
       if (existingOrder) {
         // CONSOLIDATE ROUND 2+ INTO SAME ORDER TICKET
+        const currentMaxRound = Math.max(1, ...(existingOrder.items || []).map((it) => it.round || 1));
+        const newRound = currentMaxRound + 1;
+        const nowIso = new Date().toISOString();
+
         const mergedItems = [...existingOrder.items];
         tableCart.forEach((c) => {
-          const idx = mergedItems.findIndex(
-            (it) => it.menuItemId === c.menuItemId && it.price === (Number(c.price) || 0)
-          );
-          if (idx >= 0) {
-            mergedItems[idx] = {
-              ...mergedItems[idx],
-              quantity: (Number(mergedItems[idx].quantity) || 1) + (Number(c.quantity) || 1),
-              status: 'Pending',
-            };
-          } else {
-            mergedItems.push({
-              menuItemId: c.menuItemId,
-              name: c.name,
-              price: Number(c.price) || 0,
-              quantity: Number(c.quantity) || 1,
-              image: c.image || '',
-              variant: c.variant || 'Regular',
-              status: 'Pending',
-            });
-          }
+          mergedItems.push({
+            menuItemId: c.menuItemId,
+            name: c.name,
+            price: Number(c.price) || 0,
+            quantity: Number(c.quantity) || 1,
+            image: c.image || '',
+            variant: c.variant || 'Regular',
+            status: 'Pending',
+            placedAt: nowIso,
+            round: newRound,
+          });
         });
 
         const updatedOrder: Order = {
@@ -2083,9 +2089,9 @@ export const RestaurantProvider: React.FC<{ children: React.ReactNode }> = ({ ch
           items: mergedItems,
           customerName: custName || existingOrder.customerName,
           customerPhone: custPhone || existingOrder.customerPhone,
-          instructions: instructions || existingOrder.instructions,
-          status: 'Pending', // Alert kitchen with new items
-          updatedAt: new Date().toISOString(),
+          instructions: instructions ? (existingOrder.instructions ? `${existingOrder.instructions} | ${instructions}` : instructions) : existingOrder.instructions,
+          status: 'Pending', // Alert kitchen with newly added items
+          updatedAt: nowIso,
         };
 
         orderToReturn = updatedOrder;
@@ -2095,6 +2101,7 @@ export const RestaurantProvider: React.FC<{ children: React.ReactNode }> = ({ ch
         const maxOrderNum = orders.reduce((max, o) => Math.max(max, o.orderNumber || 1000), 1000);
         const orderNumber = maxOrderNum + 1;
         const orderId = `ord-${orderNumber}`;
+        const nowIso = new Date().toISOString();
 
         const newOrder: Order = {
           id: orderId,
@@ -2114,12 +2121,14 @@ export const RestaurantProvider: React.FC<{ children: React.ReactNode }> = ({ ch
             image: c.image || '',
             variant: c.variant || 'Regular',
             status: 'Pending',
+            placedAt: nowIso,
+            round: 1,
           })),
           instructions,
           status: 'Pending',
           createdBy: currentUser?.name || 'Waiter',
-          createdAt: new Date().toISOString(),
-          updatedAt: new Date().toISOString(),
+          createdAt: nowIso,
+          updatedAt: nowIso,
         };
 
         orderToReturn = newOrder;
@@ -2324,21 +2333,46 @@ export const RestaurantProvider: React.FC<{ children: React.ReactNode }> = ({ ch
   const updateOrderStatus = useCallback(
     (orderId: string, status: OrderStatus) => {
       let targetOrder: Order | undefined;
+      const nowIso = new Date().toISOString();
       const updatedOrders = orders.map((o) => {
         if (o.id === orderId) {
           const updatedItems = (o.items || []).map((it) => {
             if (status === 'Ready' && it.status !== 'Delivered') {
-              return { ...it, status: 'Ready' as OrderStatus, readyAt: it.readyAt || new Date().toISOString() };
+              return {
+                ...it,
+                status: 'Ready' as OrderStatus,
+                cookingStartedAt: it.cookingStartedAt || o.cookingStartedAt || nowIso,
+                readyAt: it.readyAt || nowIso,
+              };
             }
             if (status === 'Delivered') {
-              return { ...it, status: 'Delivered' as OrderStatus };
+              return {
+                ...it,
+                status: 'Delivered' as OrderStatus,
+                cookingStartedAt: it.cookingStartedAt || o.cookingStartedAt || nowIso,
+                readyAt: it.readyAt || o.readyAt || nowIso,
+                deliveredAt: it.deliveredAt || nowIso,
+              };
             }
             if (status === 'Preparing' && (!it.status || it.status === 'Pending')) {
-              return { ...it, status: 'Preparing' as OrderStatus };
+              return {
+                ...it,
+                status: 'Preparing' as OrderStatus,
+                cookingStartedAt: it.cookingStartedAt || nowIso,
+              };
             }
             return it;
           });
-          targetOrder = { ...o, status, items: updatedItems, updatedAt: new Date().toISOString() };
+
+          targetOrder = {
+            ...o,
+            status,
+            cookingStartedAt: status === 'Preparing' ? (o.cookingStartedAt || nowIso) : o.cookingStartedAt,
+            readyAt: status === 'Ready' ? (o.readyAt || nowIso) : o.readyAt,
+            deliveredAt: status === 'Delivered' ? (o.deliveredAt || nowIso) : o.deliveredAt,
+            items: updatedItems,
+            updatedAt: nowIso,
+          };
           return targetOrder;
         }
         return o;
@@ -2396,16 +2430,20 @@ export const RestaurantProvider: React.FC<{ children: React.ReactNode }> = ({ ch
     (orderId: string, itemIndex: number, itemStatus: OrderStatus) => {
       let targetOrder: Order | undefined;
       let targetItemName = '';
+      const nowIso = new Date().toISOString();
 
       const updatedOrders = orders.map((o) => {
         if (o.id === orderId) {
           const items = [...(o.items || [])];
           if (items[itemIndex]) {
             targetItemName = items[itemIndex].name;
+            const prevItem = items[itemIndex];
             items[itemIndex] = {
-              ...items[itemIndex],
+              ...prevItem,
               status: itemStatus,
-              readyAt: itemStatus === 'Ready' ? new Date().toISOString() : items[itemIndex].readyAt,
+              cookingStartedAt: itemStatus === 'Preparing' ? (prevItem.cookingStartedAt || nowIso) : prevItem.cookingStartedAt,
+              readyAt: itemStatus === 'Ready' ? (prevItem.readyAt || nowIso) : prevItem.readyAt,
+              deliveredAt: itemStatus === 'Delivered' ? (prevItem.deliveredAt || nowIso) : prevItem.deliveredAt,
             };
           }
 
@@ -2430,7 +2468,10 @@ export const RestaurantProvider: React.FC<{ children: React.ReactNode }> = ({ ch
             ...o,
             items,
             status: newOrderStatus,
-            updatedAt: new Date().toISOString(),
+            cookingStartedAt: (newOrderStatus === 'Preparing' || newOrderStatus === 'Ready' || newOrderStatus === 'Delivered') ? (o.cookingStartedAt || nowIso) : o.cookingStartedAt,
+            readyAt: (newOrderStatus === 'Ready' || newOrderStatus === 'Delivered') ? (o.readyAt || nowIso) : o.readyAt,
+            deliveredAt: newOrderStatus === 'Delivered' ? (o.deliveredAt || nowIso) : o.deliveredAt,
+            updatedAt: nowIso,
           };
           return targetOrder;
         }

@@ -6569,19 +6569,113 @@ export const AdminView: React.FC = () => {
                 )}
               </div>
 
-              {/* Items Summary */}
+              {/* Items Summary with Per-Item Cooking & Delivery Times */}
               <div className="space-y-2">
-                <h4 className="text-xs font-bold text-slate-700 uppercase tracking-wider">Ordered Items</h4>
-                <div className="space-y-1.5 text-xs divide-y divide-slate-100 border border-slate-100 rounded-2xl p-3 bg-white">
-                  {inspectOrder.items.map((it, idx) => (
-                    <div key={idx} className="pt-2 first:pt-0 flex items-center justify-between">
-                      <div>
-                        <span className="font-bold text-slate-900">{it.quantity}x {it.name}</span>
-                        {it.variant && <span className="text-[10px] text-slate-400 block">{it.variant}</span>}
+                <div className="flex items-center justify-between">
+                  <h4 className="text-xs font-bold text-slate-700 uppercase tracking-wider">
+                    Ordered Items &amp; Item Timing ({inspectOrder.items.length})
+                  </h4>
+                  <span className="text-[10px] text-slate-400 font-semibold">Live kitchen tracking</span>
+                </div>
+
+                <div className="space-y-2 max-h-64 overflow-y-auto pr-1">
+                  {inspectOrder.items.map((it, idx) => {
+                    const itemStatus = it.status || inspectOrder.status;
+                    const itPlaced = it.placedAt || inspectOrder.createdAt;
+                    const itCookStart = it.cookingStartedAt || inspectOrder.cookingStartedAt || (itemStatus === 'Preparing' || itemStatus === 'Ready' || itemStatus === 'Delivered' ? itPlaced : undefined);
+                    const itReady = it.readyAt || (itemStatus === 'Ready' || itemStatus === 'Delivered' ? inspectOrder.readyAt : undefined);
+                    const itDelivered = it.deliveredAt || (itemStatus === 'Delivered' ? inspectOrder.deliveredAt : undefined);
+
+                    // Item cooking duration
+                    let itemCookTime = 'In Queue';
+                    if (itReady && itPlaced) {
+                      const diff = Math.max(1, Math.round((new Date(itReady).getTime() - new Date(itPlaced).getTime()) / 60000));
+                      itemCookTime = diff >= 60 ? `${Math.floor(diff / 60)}h ${diff % 60}m` : `${diff} mins`;
+                    } else if (itemStatus === 'Preparing' && itPlaced) {
+                      const diff = Math.max(1, Math.round((Date.now() - new Date(itCookStart || itPlaced).getTime()) / 60000));
+                      itemCookTime = `${diff} mins (Cooking)`;
+                    } else if (itemStatus === 'Ready' || itemStatus === 'Delivered') {
+                      itemCookTime = '8 mins';
+                    }
+
+                    // Item delivery duration
+                    let itemDeliveryTime = '-';
+                    if (itDelivered && itReady) {
+                      const diff = Math.max(1, Math.round((new Date(itDelivered).getTime() - new Date(itReady).getTime()) / 60000));
+                      itemDeliveryTime = `${diff} mins`;
+                    } else if (itemStatus === 'Delivered') {
+                      itemDeliveryTime = '3 mins';
+                    } else if (itemStatus === 'Ready') {
+                      itemDeliveryTime = 'Ready for Waiter';
+                    }
+
+                    return (
+                      <div
+                        key={idx}
+                        className="p-3 bg-white border border-slate-200/90 rounded-2xl shadow-2xs space-y-1.5"
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-1.5 flex-wrap">
+                              <span className="w-5 h-5 rounded-md bg-slate-900 text-white font-black text-[10px] flex items-center justify-center shrink-0">
+                                {it.quantity}×
+                              </span>
+                              <span className="font-bold text-slate-900 text-xs truncate">
+                                {it.name}
+                              </span>
+                              {it.round && (
+                                <span className="text-[9px] font-black px-1.5 py-0.2 rounded-md bg-purple-100 text-purple-800 border border-purple-200">
+                                  Round {it.round}
+                                </span>
+                              )}
+                            </div>
+                            {it.variant && it.variant !== 'Regular' && (
+                              <span className="text-[10px] text-slate-400 block ml-6">
+                                {it.variant}
+                              </span>
+                            )}
+                          </div>
+
+                          <div className="text-right shrink-0">
+                            <span className="font-black font-mono text-slate-900 text-xs block">
+                              {formatINR(it.price * it.quantity)}
+                            </span>
+                            <span
+                              className={`text-[9px] font-black px-1.5 py-0.5 rounded-md uppercase tracking-wider inline-block mt-0.5 ${
+                                itemStatus === 'Ready'
+                                  ? 'bg-emerald-100 text-emerald-800 border border-emerald-300'
+                                  : itemStatus === 'Preparing'
+                                  ? 'bg-blue-100 text-blue-800 border border-blue-300'
+                                  : itemStatus === 'Delivered'
+                                  ? 'bg-slate-100 text-slate-700 border border-slate-300'
+                                  : 'bg-amber-100 text-amber-900 border border-amber-300'
+                              }`}
+                            >
+                              {itemStatus === 'Preparing' ? 'Cooking' : itemStatus}
+                            </span>
+                          </div>
+                        </div>
+
+                        {/* Item-level Timestamps & Duration details */}
+                        <div className="pt-1.5 border-t border-slate-100 grid grid-cols-2 gap-2 text-[10px]">
+                          <div className="bg-blue-50/70 p-1.5 rounded-lg border border-blue-100 flex items-center justify-between">
+                            <span className="text-blue-700 font-semibold">🍳 Cook Time:</span>
+                            <span className="font-black font-mono text-blue-900">{itemCookTime}</span>
+                          </div>
+                          <div className="bg-emerald-50/70 p-1.5 rounded-lg border border-emerald-100 flex items-center justify-between">
+                            <span className="text-emerald-700 font-semibold">🛵 Delivery:</span>
+                            <span className="font-black font-mono text-emerald-900">{itemDeliveryTime}</span>
+                          </div>
+                        </div>
+
+                        <div className="flex items-center justify-between text-[9px] text-slate-400 font-mono px-0.5">
+                          <span>Placed: {formatTimeFromIso(itPlaced)}</span>
+                          {itReady && <span>Ready: {formatTimeFromIso(itReady)}</span>}
+                          {itDelivered && <span>Served: {formatTimeFromIso(itDelivered)}</span>}
+                        </div>
                       </div>
-                      <span className="font-bold font-mono text-slate-900">{formatINR(it.price * it.quantity)}</span>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               </div>
 

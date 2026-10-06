@@ -88,7 +88,11 @@ export interface OrderItem {
   image?: string;
   variant?: string;
   status?: OrderStatus; // Per-item readiness: 'Pending' | 'Preparing' | 'Ready' | 'Delivered'
+  placedAt?: string;
+  cookingStartedAt?: string;
   readyAt?: string;
+  deliveredAt?: string;
+  round?: number;
 }
 
 export interface Order {
