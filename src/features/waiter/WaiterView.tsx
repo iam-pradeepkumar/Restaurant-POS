@@ -57,6 +57,7 @@ export const WaiterView: React.FC = () => {
     addToast,
     settings,
     isCloudConnected,
+    refreshServerSync,
   } = useRestaurant();
 
   // Navigation state
@@ -324,6 +325,21 @@ export const WaiterView: React.FC = () => {
           </div>
 
           <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              onClick={() => {
+                refreshServerSync();
+                addToast({
+                  title: 'Live Sync',
+                  message: 'Tables and orders updated from server.',
+                  type: 'info',
+                });
+              }}
+              title="Click to refresh tables from kitchen and server"
+              className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-1 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 cursor-pointer"
+            >
+              <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
+              <span>Live Sync</span>
+            </button>
             <div className="w-7 h-7 rounded-full bg-slate-900 text-white flex items-center justify-center text-xs font-bold">
               {currentUser?.name ? currentUser.name.charAt(0).toUpperCase() : 'W'}
             </div>

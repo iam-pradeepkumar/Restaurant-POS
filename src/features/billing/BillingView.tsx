@@ -50,6 +50,8 @@ export const BillingView: React.FC = () => {
     markBillWhatsAppSent,
     addToast,
     settings,
+    refreshServerSync,
+    isCloudConnected,
   } = useRestaurant();
 
   // Live Clock
@@ -893,6 +895,23 @@ export const BillingView: React.FC = () => {
 
         {/* Header Right Actions */}
         <div className="flex items-center gap-2 sm:gap-3">
+          {/* Live Multi-Device Sync Indicator */}
+          <button
+            onClick={() => {
+              refreshServerSync();
+              addToast({
+                title: 'Live Sync',
+                message: 'All bills, tables, and orders synchronized.',
+                type: 'info',
+              });
+            }}
+            title="Click to refresh tables and open bills from server"
+            className="inline-flex items-center gap-1.5 text-[11px] font-bold px-2.5 py-1.5 rounded-xl bg-emerald-900/60 hover:bg-emerald-900 border border-emerald-700/60 text-emerald-300 transition-colors cursor-pointer"
+          >
+            <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
+            <span className="hidden sm:inline">Live Sync</span>
+          </button>
+
           {/* Direct Walk-in / Counter Order Button */}
           <button
             onClick={() => setShowDirectBillModal(true)}

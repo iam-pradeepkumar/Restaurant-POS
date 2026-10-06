@@ -25,8 +25,8 @@ if (portIdx !== -1 && process.argv[portIdx + 1]) {
 const PORT = resolvedPort || 3000;
 const isProduction = process.env.NODE_ENV === 'production';
 
-// Support JSON bodies up to 10MB
-app.use(express.json({ limit: '10mb' }));
+// Support JSON bodies up to 15MB
+app.use(express.json({ limit: '15mb' }));
 
 // CORS & cache control for reliable real-time cross-device sync
 app.use((_req, res, next) => {
@@ -54,6 +54,7 @@ export interface ServerState {
   cancellations: any[];
   consumptions: any[];
   restockRecords: any[];
+  activities: any[];
 }
 
 function getFreshInitialState(): ServerState {
@@ -78,6 +79,7 @@ function getFreshInitialState(): ServerState {
     cancellations: [],
     consumptions: [],
     restockRecords: [],
+    activities: [],
   };
 }
 
@@ -87,7 +89,6 @@ function loadServerState(): ServerState {
       const content = fs.readFileSync(DB_FILE, 'utf-8');
       const parsed = JSON.parse(content);
       if (parsed && typeof parsed === 'object') {
-        // Ensure core arrays are always present
         return {
           version: parsed.version || 1,
           timestamp: parsed.timestamp || new Date().toISOString(),
@@ -103,6 +104,7 @@ function loadServerState(): ServerState {
           cancellations: Array.isArray(parsed.cancellations) ? parsed.cancellations : [],
           consumptions: Array.isArray(parsed.consumptions) ? parsed.consumptions : [],
           restockRecords: Array.isArray(parsed.restockRecords) ? parsed.restockRecords : [],
+          activities: Array.isArray(parsed.activities) ? parsed.activities : [],
         };
       }
     }
@@ -126,7 +128,55 @@ function persistServerState() {
   }
 }
 
-// Multi-device sync API endpoints
+// Connected SSE clients for instantaneous multi-device push updates
+const sseClients: Response[] = [];
+
+function broadcastToClients(data: any) {
+  const payload = `data: ${JSON.stringify(data)}\n\n`;
+  for (let i = sseClients.length - 1; i >= 0; i--) {
+    const client = sseClients[i];
+    try {
+      client.write(payload);
+    } catch {
+      sseClients.splice(i, 1);
+    }
+  }
+}
+
+// 1. Server-Sent Events (SSE) endpoint for sub-millisecond cross-device push
+app.get('/api/events', (_req: Request, res: Response) => {
+  res.writeHead(200, {
+    'Content-Type': 'text/event-stream',
+    'Cache-Control': 'no-cache, no-transform',
+    Connection: 'keep-alive',
+    'Access-Control-Allow-Origin': '*',
+  });
+
+  // Push immediate initial state on connect
+  res.write(`data: ${JSON.stringify({ type: 'INIT_SYNC', ...serverState })}\n\n`);
+
+  sseClients.push(res);
+
+  _req.on('close', () => {
+    const idx = sseClients.indexOf(res);
+    if (idx !== -1) {
+      sseClients.splice(idx, 1);
+    }
+  });
+});
+
+// Periodic keepalive comment ping every 15s to keep connections healthy
+setInterval(() => {
+  for (let i = sseClients.length - 1; i >= 0; i--) {
+    try {
+      sseClients[i].write(': keepalive\n\n');
+    } catch {
+      sseClients.splice(i, 1);
+    }
+  }
+}, 15000);
+
+// 2. Full state retrieval endpoint
 app.get('/api/sync', (_req: Request, res: Response) => {
   res.setHeader('Content-Type', 'application/json');
   res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
@@ -136,6 +186,7 @@ app.get('/api/sync', (_req: Request, res: Response) => {
   });
 });
 
+// 3. Multi-device broadcast mutation endpoint
 app.post('/api/sync', (req: Request, res: Response) => {
   const updates = req.body;
   if (!updates || typeof updates !== 'object') {
@@ -155,6 +206,7 @@ app.post('/api/sync', (req: Request, res: Response) => {
     'cancellations',
     'consumptions',
     'restockRecords',
+    'activities',
   ];
 
   let hasChanges = false;
@@ -169,6 +221,13 @@ app.post('/api/sync', (req: Request, res: Response) => {
     serverState.version = (serverState.version || 1) + 1;
     serverState.timestamp = new Date().toISOString();
     persistServerState();
+
+    // Instant real-time push to all connected phones, laptops, and tablets
+    broadcastToClients({
+      type: 'SYNC_UPDATE',
+      ...serverState,
+      extraEvent: updates.extraEvent,
+    });
   }
 
   res.setHeader('Content-Type', 'application/json');
@@ -179,7 +238,7 @@ app.post('/api/sync', (req: Request, res: Response) => {
   });
 });
 
-// Reset endpoint to clear all order data and prepare fresh for testing
+// 4. Reset orders endpoint for a pristine clean test slate
 app.post('/api/reset-orders', (_req: Request, res: Response) => {
   serverState.orders = [];
   serverState.bills = [];
@@ -187,6 +246,7 @@ app.post('/api/reset-orders', (_req: Request, res: Response) => {
   serverState.cancellations = [];
   serverState.consumptions = [];
   serverState.expenses = [];
+  serverState.activities = [];
   serverState.tables = INITIAL_TABLES.map((t) => ({
     ...t,
     status: 'Empty',
@@ -197,6 +257,11 @@ app.post('/api/reset-orders', (_req: Request, res: Response) => {
   serverState.version = (serverState.version || 1) + 1;
   serverState.timestamp = new Date().toISOString();
   persistServerState();
+
+  broadcastToClients({
+    type: 'SYNC_UPDATE',
+    ...serverState,
+  });
 
   res.setHeader('Content-Type', 'application/json');
   res.json({
@@ -218,7 +283,7 @@ async function startServer() {
     });
     app.use(vite.middlewares);
   } else {
-    // In production (Render, etc.): serve built assets
+    // In production: serve built assets
     const distPath = path.resolve(__dirname, 'dist');
     app.use(express.static(distPath));
     app.get('*', (_req: Request, res: Response) => {

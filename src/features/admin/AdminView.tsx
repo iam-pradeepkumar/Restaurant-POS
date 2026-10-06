@@ -147,6 +147,7 @@ export const AdminView: React.FC = () => {
     addToast,
     firestoreStatus,
     isCloudConnected,
+    refreshServerSync,
   } = useRestaurant();
 
   const [activeTab, setActiveTab] = useState<AdminTab>('dashboard');
@@ -392,8 +393,20 @@ export const AdminView: React.FC = () => {
   const [viewingBill, setViewingBill] = useState<Bill | null>(null);
   const [showResetConfirmModal, setShowResetConfirmModal] = useState(false);
 
-  // Reports Filters
-  const [reportsTimeframe, setReportsTimeframe] = useState<'today' | '7days' | 'month' | 'all'>('all');
+  // Reports Filters & Advanced Date Range Selection
+  const [reportsTimeframe, setReportsTimeframe] = useState<
+    'today' | 'yesterday' | '7days' | 'month' | 'lastMonth' | 'customRange' | 'specificDate' | 'monthly' | 'all'
+  >('all');
+  const [customStartDate, setCustomStartDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [customEndDate, setCustomEndDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [specificDate, setSpecificDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [selectedMonth, setSelectedMonth] = useState(() => new Date().toISOString().slice(0, 7)); // YYYY-MM
+  const [monthEndDate, setMonthEndDate] = useState(''); // Optional: limit within month
+  const [showMonthlyDownloadModal, setShowMonthlyDownloadModal] = useState(false);
+  const [modalMonth, setModalMonth] = useState(() => new Date().toISOString().slice(0, 7));
+  const [modalRangeType, setModalRangeType] = useState<'fullMonth' | 'upToDate'>('fullMonth');
+  const [modalMonthEndDate, setModalMonthEndDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [modalReportType, setModalReportType] = useState<string>('summary');
   const [reportsSubTab, setReportsSubTab] = useState<'summary' | 'orders' | 'discounts' | 'cancellations' | 'expenses'>('summary');
   const [reportsFilterPayment, setReportsFilterPayment] = useState<'All' | 'Cash' | 'UPI'>('All');
   const [reportsSearch, setReportsSearch] = useState('');
@@ -474,8 +487,87 @@ export const AdminView: React.FC = () => {
     setEditStockPhoto(stk.image || '');
   };
 
+  // Flexible Timeframe filtering predicate generator for specific dates, ranges, and months
+  const getFilterPredicate = (
+    tf: 'today' | 'yesterday' | '7days' | 'month' | 'lastMonth' | 'customRange' | 'specificDate' | 'monthly' | 'all' = reportsTimeframe,
+    cStart: string = customStartDate,
+    cEnd: string = customEndDate,
+    sDate: string = specificDate,
+    sMonth: string = selectedMonth,
+    mEnd: string = monthEndDate
+  ) => {
+    return (dateStr?: string): boolean => {
+      if (!dateStr) return false;
+      if (tf === 'all') return true;
+      const d = new Date(dateStr);
+      if (isNaN(d.getTime())) return false;
+
+      const year = d.getFullYear();
+      const month = String(d.getMonth() + 1).padStart(2, '0');
+      const day = String(d.getDate()).padStart(2, '0');
+      const itemDateStr = `${year}-${month}-${day}`;
+
+      const currNow = new Date();
+      const todayStr = `${currNow.getFullYear()}-${String(currNow.getMonth() + 1).padStart(2, '0')}-${String(currNow.getDate()).padStart(2, '0')}`;
+
+      if (tf === 'today') {
+        return itemDateStr === todayStr;
+      }
+      if (tf === 'yesterday') {
+        const yDate = new Date(currNow);
+        yDate.setDate(yDate.getDate() - 1);
+        const yStr = `${yDate.getFullYear()}-${String(yDate.getMonth() + 1).padStart(2, '0')}-${String(yDate.getDate()).padStart(2, '0')}`;
+        return itemDateStr === yStr;
+      }
+      if (tf === '7days') {
+        const diffMs = currNow.getTime() - d.getTime();
+        return diffMs >= 0 && diffMs <= 7 * 24 * 60 * 60 * 1000;
+      }
+      if (tf === 'month') {
+        return d.getMonth() === currNow.getMonth() && d.getFullYear() === currNow.getFullYear();
+      }
+      if (tf === 'lastMonth') {
+        const lastM = new Date(currNow.getFullYear(), currNow.getMonth() - 1, 1);
+        return d.getMonth() === lastM.getMonth() && d.getFullYear() === lastM.getFullYear();
+      }
+      if (tf === 'specificDate') {
+        return sDate ? itemDateStr === sDate : true;
+      }
+      if (tf === 'customRange') {
+        if (cStart && cEnd) {
+          return itemDateStr >= cStart && itemDateStr <= cEnd;
+        } else if (cStart) {
+          return itemDateStr >= cStart;
+        } else if (cEnd) {
+          return itemDateStr <= cEnd;
+        }
+        return true;
+      }
+      if (tf === 'monthly') {
+        if (!sMonth) return true;
+        const itemMonth = `${year}-${month}`;
+        if (itemMonth !== sMonth) return false;
+        if (mEnd) {
+          return itemDateStr <= mEnd;
+        }
+        return true;
+      }
+      return true;
+    };
+  };
+
   // Export to PDF engine with Vaa Nanba branding & dedicated sub-report schemas
-  const handleExportPDF = (overrideType?: string) => {
+  const handleExportPDF = (
+    overrideType?: string,
+    customMeta?: {
+      timeframe?: 'today' | 'yesterday' | '7days' | 'month' | 'lastMonth' | 'customRange' | 'specificDate' | 'monthly' | 'all';
+      startDate?: string;
+      endDate?: string;
+      specificDate?: string;
+      month?: string;
+      monthEndDate?: string;
+    }
+  ) => {
     try {
       const doc = new jsPDF({
         orientation: 'portrait',
@@ -487,14 +579,77 @@ export const AdminView: React.FC = () => {
       const restaurantTitle = (settings.restaurantName || 'Vaa Nanba Restaurant').trim();
       const currentRole = currentUser?.role?.toUpperCase() || 'ADMIN';
       const currentUserTitle = currentUser?.name || 'Administrator';
-      const timeframeLabel =
-        reportsTimeframe === 'today'
-          ? "Today's Summary"
-          : reportsTimeframe === '7days'
-          ? 'Last 7 Days'
-          : reportsTimeframe === 'month'
-          ? 'This Month'
-          : 'All-Time Records';
+
+      const effTf = customMeta?.timeframe || reportsTimeframe;
+      const effStart = customMeta?.startDate || customStartDate;
+      const effEnd = customMeta?.endDate || customEndDate;
+      const effSpecific = customMeta?.specificDate || specificDate;
+      const effMonth = customMeta?.month || selectedMonth;
+      const effMonthEnd = customMeta?.monthEndDate !== undefined ? customMeta.monthEndDate : monthEndDate;
+
+      let timeframeLabel = 'All-Time Records';
+      let exportDateSuffix = todayStr;
+
+      if (effTf === 'today') {
+        timeframeLabel = `Today (${todayStr})`;
+        exportDateSuffix = todayStr;
+      } else if (effTf === 'yesterday') {
+        const yDate = new Date();
+        yDate.setDate(yDate.getDate() - 1);
+        const yStr = yDate.toISOString().slice(0, 10);
+        timeframeLabel = `Yesterday (${yStr})`;
+        exportDateSuffix = yStr;
+      } else if (effTf === '7days') {
+        timeframeLabel = 'Last 7 Days';
+        exportDateSuffix = `Last_7_Days_${todayStr}`;
+      } else if (effTf === 'month') {
+        const mTitle = new Date().toLocaleString('en-US', { month: 'long', year: 'numeric' });
+        timeframeLabel = `This Month (${mTitle})`;
+        exportDateSuffix = `This_Month_${todayStr.slice(0, 7)}`;
+      } else if (effTf === 'lastMonth') {
+        const lmDate = new Date(new Date().getFullYear(), new Date().getMonth() - 1, 1);
+        const lmTitle = lmDate.toLocaleString('en-US', { month: 'long', year: 'numeric' });
+        timeframeLabel = `Last Month (${lmTitle})`;
+        exportDateSuffix = `Last_Month_${lmDate.toISOString().slice(0, 7)}`;
+      } else if (effTf === 'specificDate') {
+        timeframeLabel = `Specific Date: ${effSpecific}`;
+        exportDateSuffix = `Date_${effSpecific}`;
+      } else if (effTf === 'customRange') {
+        timeframeLabel = `Date Range: ${effStart} to ${effEnd}`;
+        exportDateSuffix = `${effStart}_to_${effEnd}`;
+      } else if (effTf === 'monthly') {
+        const [y, m] = (effMonth || todayStr.slice(0, 7)).split('-');
+        const monthDate = new Date(Number(y), Number(m) - 1, 1);
+        const monthName = monthDate.toLocaleString('en-US', { month: 'long', year: 'numeric' });
+        if (effMonthEnd) {
+          timeframeLabel = `Monthly: ${monthName} (Up to ${effMonthEnd})`;
+          exportDateSuffix = `Monthly_${effMonth}_up_to_${effMonthEnd}`;
+        } else {
+          timeframeLabel = `Monthly Audit: ${monthName}`;
+          exportDateSuffix = `Monthly_${effMonth}`;
+        }
+      }
+
+      // Compute filtered records specifically for this PDF export
+      const predicate = getFilterPredicate(effTf, effStart, effEnd, effSpecific, effMonth, effMonthEnd);
+      const pdfPayments = payments.filter((p) => predicate(p.timestamp));
+      const pdfPaidBills = bills.filter((b) => b.status === 'Paid' && predicate(b.paidAt));
+      const pdfExpenses = expenses.filter((e) => predicate(e.date));
+      const pdfRestocks = restockRecords.filter((r) => predicate(r.timestamp));
+      const pdfCancellations = (cancellations || []).filter((c) => predicate(c.cancelledAt));
+      const pdfDiscountedPayments = pdfPayments.filter((p) => (Number(p.discountAmount) || 0) > 0);
+      const pdfOrders = orders.filter((o) => predicate(o.createdAt));
+
+      const pdfGrossRevenue = pdfPayments.reduce((sum, p) => sum + p.amount, 0);
+      const pdfTotalDiscounts = pdfDiscountedPayments.reduce((s, p) => s + (Number(p.discountAmount) || 0), 0);
+      const pdfTotalVoided = pdfCancellations.reduce((s, c) => s + (Number(c.totalAmount) || 0), 0);
+      const pdfStockExpenses = pdfExpenses
+        .filter((e) => e.category === 'Stock / Ingredients')
+        .reduce((s, e) => s + e.amount, 0) + pdfRestocks.reduce((s, r) => s + r.totalCost, 0);
+      const pdfOperatingExpenses = pdfExpenses
+        .filter((e) => e.category !== 'Stock / Ingredients')
+        .reduce((s, e) => s + e.amount, 0);
+      const pdfTotalAllExpenses = pdfStockExpenses + pdfOperatingExpenses;
 
       // Decide report type
       let rType = overrideType;
@@ -533,11 +688,11 @@ export const AdminView: React.FC = () => {
       };
 
       let repName = 'Executive Financial & Sales Audit Report';
-      let fileName = `Vaa_Nanba_Financial_Summary_Report_${todayStr}.pdf`;
+      let fileName = `Vaa_Nanba_Financial_Summary_Report_${exportDateSuffix}.pdf`;
 
       if (rType === 'summary') {
         repName = 'Executive Financial & Sales Audit Report';
-        fileName = `Vaa_Nanba_Financial_Summary_Report_${todayStr}.pdf`;
+        fileName = `Vaa_Nanba_Financial_Summary_Report_${exportDateSuffix}.pdf`;
 
         // Executive KPI summary (Sales is NOT reduced by expenses)
         autoTable(doc, {
@@ -555,11 +710,11 @@ export const AdminView: React.FC = () => {
           ],
           body: [
             [
-              formatPDFCurrency(grossRevenue),
-              formatPDFCurrency(filteredPaidBills.reduce((s, b) => s + (b.taxAmount || 0), 0)),
-              formatPDFCurrency(totalDiscountsGiven),
-              formatPDFCurrency(totalAllExpenses),
-              `${filteredPaidBills.length} Bills`,
+              formatPDFCurrency(pdfGrossRevenue),
+              formatPDFCurrency(pdfPaidBills.reduce((s, b) => s + (b.taxAmount || 0), 0)),
+              formatPDFCurrency(pdfTotalDiscounts),
+              formatPDFCurrency(pdfTotalAllExpenses),
+              `${pdfPaidBills.length} Bills`,
             ],
           ],
           headStyles: {
@@ -585,8 +740,8 @@ export const AdminView: React.FC = () => {
         });
 
         // Itemized settled bills with proportional column widths (Sum = 186mm)
-        const tableRows = filteredPaidBills.map((b) => {
-          const bOrders = orders.filter((o) => (b.orderIds || []).includes(o.id) || o.billId === b.id);
+        const tableRows = pdfPaidBills.map((b) => {
+          const bOrders = pdfOrders.filter((o) => (b.orderIds || []).includes(o.id) || o.billId === b.id);
           const itemsSummary =
             bOrders
               .flatMap((o) => (o.items || []).map((i) => `${i.quantity}x ${i.name}`))
@@ -638,9 +793,9 @@ export const AdminView: React.FC = () => {
         });
       } else if (rType === 'orders') {
         repName = 'Orders & Kitchen Tickets Report';
-        fileName = `Vaa_Nanba_Orders_Report_${todayStr}.pdf`;
+        fileName = `Vaa_Nanba_Orders_Report_${exportDateSuffix}.pdf`;
 
-        const activeOrderList = orders.filter((o) => filterByTimeframe(o.createdAt));
+        const activeOrderList = pdfOrders;
         const pendingCount = activeOrderList.filter((o) => o.status === 'Pending').length;
         const prepCount = activeOrderList.filter((o) => o.status === 'Preparing').length;
         const readyCount = activeOrderList.filter((o) => o.status === 'Ready').length;
@@ -730,7 +885,7 @@ export const AdminView: React.FC = () => {
         });
       } else if (rType === 'discounts') {
         repName = 'Customer Discounts & Authorizations Audit Report';
-        fileName = `Vaa_Nanba_Discounts_Audit_Report_${todayStr}.pdf`;
+        fileName = `Vaa_Nanba_Discounts_Audit_Report_${exportDateSuffix}.pdf`;
 
         autoTable(doc, {
           startY: 36,
@@ -741,11 +896,11 @@ export const AdminView: React.FC = () => {
           ],
           body: [
             [
-              formatPDFCurrency(totalDiscountsGiven),
-              `${filteredDiscountedPayments.length} Bills`,
+              formatPDFCurrency(pdfTotalDiscounts),
+              `${pdfDiscountedPayments.length} Bills`,
               formatPDFCurrency(
-                filteredDiscountedPayments.length > 0
-                  ? Math.round(totalDiscountsGiven / filteredDiscountedPayments.length)
+                pdfDiscountedPayments.length > 0
+                  ? Math.round(pdfTotalDiscounts / pdfDiscountedPayments.length)
                   : 0
               ),
               timeframeLabel,
@@ -772,7 +927,7 @@ export const AdminView: React.FC = () => {
           },
         });
 
-        const discountRows = filteredDiscountedPayments.map((p) => {
+        const discountRows = pdfDiscountedPayments.map((p) => {
           const matchingBill = bills.find((b) => b.id === p.billId || b.id === p.id);
 
           return [
@@ -819,7 +974,7 @@ export const AdminView: React.FC = () => {
         });
       } else if (rType === 'cancellations') {
         repName = 'Void Orders & Item Cancellations Audit Report';
-        fileName = `Vaa_Nanba_Cancellations_Audit_Report_${todayStr}.pdf`;
+        fileName = `Vaa_Nanba_Cancellations_Audit_Report_${exportDateSuffix}.pdf`;
 
         autoTable(doc, {
           startY: 36,
@@ -828,8 +983,8 @@ export const AdminView: React.FC = () => {
           head: [['Total Void Incidents', 'Total Revenue Voided', 'Timeframe Filter', 'Security Policy']],
           body: [
             [
-              `${filteredCancellations.length} Void Records`,
-              formatPDFCurrency(totalVoidedAmount),
+              `${pdfCancellations.length} Void Records`,
+              formatPDFCurrency(pdfTotalVoided),
               timeframeLabel,
               'Cashier / Admin Authorized Only',
             ],
@@ -855,7 +1010,7 @@ export const AdminView: React.FC = () => {
           },
         });
 
-        const cancelRows = filteredCancellations.map((c) => {
+        const cancelRows = pdfCancellations.map((c) => {
           const itemDesc =
             c.type === 'full_order'
               ? `Full Order #${c.orderNumber} (${c.items.length} items)`
@@ -904,7 +1059,7 @@ export const AdminView: React.FC = () => {
         });
       } else if (rType === 'expenses') {
         repName = 'Itemized Operating Expenses Report';
-        fileName = `Vaa_Nanba_Expenses_Report_${todayStr}.pdf`;
+        fileName = `Vaa_Nanba_Expenses_Report_${exportDateSuffix}.pdf`;
 
         // Expenses header card highlighting: Sales is NOT reduced by expenses
         autoTable(doc, {
@@ -914,8 +1069,8 @@ export const AdminView: React.FC = () => {
           head: [['Total Expenses Logged', 'Expense Entries', 'Timeframe Filter', 'Sales Treatment']],
           body: [
             [
-              formatPDFCurrency(totalAllExpenses),
-              `${filteredExpenses.length} Records`,
+              formatPDFCurrency(pdfTotalAllExpenses),
+              `${pdfExpenses.length} Records`,
               timeframeLabel,
               'Marks Only (Sales Untouched)',
             ],
@@ -941,7 +1096,7 @@ export const AdminView: React.FC = () => {
           },
         });
 
-        const expenseRows = filteredExpenses.map((e) => {
+        const expenseRows = pdfExpenses.map((e) => {
           const dateStr = e.date ? new Date(e.date).toLocaleDateString('en-IN') : '-';
           return [
             dateStr,
@@ -1226,23 +1381,234 @@ export const AdminView: React.FC = () => {
     }
   };
 
-  // Timeframe filtering helper for reports
-  const now = new Date();
-  const filterByTimeframe = (dateStr?: string) => {
-    if (!dateStr || reportsTimeframe === 'all') return true;
-    const d = new Date(dateStr);
-    const diffMs = now.getTime() - d.getTime();
-    if (reportsTimeframe === 'today') {
-      return d.toDateString() === now.toDateString();
+  // Export to CSV spreadsheet engine
+  const handleExportCSV = (
+    overrideType?: string,
+    customMeta?: {
+      timeframe?: 'today' | 'yesterday' | '7days' | 'month' | 'lastMonth' | 'customRange' | 'specificDate' | 'monthly' | 'all';
+      startDate?: string;
+      endDate?: string;
+      specificDate?: string;
+      month?: string;
+      monthEndDate?: string;
     }
-    if (reportsTimeframe === '7days') {
-      return diffMs <= 7 * 24 * 60 * 60 * 1000;
+  ) => {
+    try {
+      const todayStr = new Date().toISOString().slice(0, 10);
+      const restaurantTitle = (settings.restaurantName || 'Vaa Nanba Restaurant').trim();
+
+      const effTf = customMeta?.timeframe || reportsTimeframe;
+      const effStart = customMeta?.startDate || customStartDate;
+      const effEnd = customMeta?.endDate || customEndDate;
+      const effSpecific = customMeta?.specificDate || specificDate;
+      const effMonth = customMeta?.month || selectedMonth;
+      const effMonthEnd = customMeta?.monthEndDate !== undefined ? customMeta.monthEndDate : monthEndDate;
+
+      let exportDateSuffix = todayStr;
+      if (effTf === 'specificDate') {
+        exportDateSuffix = `Date_${effSpecific}`;
+      } else if (effTf === 'customRange') {
+        exportDateSuffix = `${effStart}_to_${effEnd}`;
+      } else if (effTf === 'monthly') {
+        exportDateSuffix = effMonthEnd ? `Monthly_${effMonth}_up_to_${effMonthEnd}` : `Monthly_${effMonth}`;
+      } else if (effTf === 'month') {
+        exportDateSuffix = `This_Month_${todayStr.slice(0, 7)}`;
+      } else if (effTf === 'lastMonth') {
+        const lmDate = new Date(new Date().getFullYear(), new Date().getMonth() - 1, 1);
+        exportDateSuffix = `Last_Month_${lmDate.toISOString().slice(0, 7)}`;
+      }
+
+      const predicate = getFilterPredicate(effTf, effStart, effEnd, effSpecific, effMonth, effMonthEnd);
+      const csvPayments = payments.filter((p) => predicate(p.timestamp));
+      const csvPaidBills = bills.filter((b) => b.status === 'Paid' && predicate(b.paidAt));
+      const csvExpenses = expenses.filter((e) => predicate(e.date));
+      const csvCancellations = (cancellations || []).filter((c) => predicate(c.cancelledAt));
+
+      let rType = overrideType || (activeTab === 'reports' ? reportsSubTab : 'summary');
+
+      let csvRows: string[][] = [];
+      let filename = `Vaa_Nanba_Financial_Ledger_${exportDateSuffix}.csv`;
+
+      // Helper to sanitize CSV field
+      const esc = (val: any) => {
+        if (val === undefined || val === null) return '""';
+        const str = String(val).replace(/"/g, '""');
+        return `"${str}"`;
+      };
+
+      if (rType === 'summary' || rType === 'all') {
+        csvRows.push([
+          'Restaurant Name',
+          'Export Date',
+          'Timeframe Filter',
+          'Total Gross Sales',
+          'Total Discounts',
+          'Total Expenses Logged (Mark)',
+          'Paid Bills Count',
+        ]);
+        csvRows.push([
+          restaurantTitle,
+          todayStr,
+          effTf,
+          String(csvPayments.reduce((s, p) => s + p.amount, 0)),
+          String(csvPayments.reduce((s, p) => s + (Number(p.discountAmount) || 0), 0)),
+          String(csvExpenses.reduce((s, e) => s + e.amount, 0)),
+          String(csvPaidBills.length),
+        ]);
+        csvRows.push([]); // blank line
+
+        csvRows.push([
+          'Record Type',
+          'Date & Time',
+          'Bill / Ref #',
+          'Table',
+          'Customer Name',
+          'Items Summary',
+          'Payment Mode',
+          'Subtotal (INR)',
+          'Discount (INR)',
+          'Tax (INR)',
+          'Final Paid (INR)',
+          'Authorized By',
+          'Notes / Category',
+        ]);
+
+        // Add Paid Bills
+        csvPaidBills.forEach((b) => {
+          const bOrders = orders.filter((o) => (b.orderIds || []).includes(o.id) || o.billId === b.id);
+          const itemsStr = bOrders.flatMap((o) => (o.items || []).map((i) => `${i.quantity}x ${i.name}`)).join('; ');
+          csvRows.push([
+            'Sales Bill',
+            b.paidAt || '',
+            `#${b.id.slice(-6).toUpperCase()}`,
+            b.tableName || 'Counter',
+            b.customerName || 'Guest',
+            itemsStr || 'Dine-in Order',
+            b.paymentMode || 'Cash',
+            String(b.subtotal || 0),
+            String(b.discountAmount || 0),
+            String(b.taxAmount || 0),
+            String(b.total || 0),
+            b.discountAuthorizedBy || '-',
+            b.discountReason || 'Settled Order',
+          ]);
+        });
+
+        // Add Expenses (marking only)
+        csvExpenses.forEach((e) => {
+          csvRows.push([
+            'Expense (Mark Only)',
+            e.date || '',
+            `#${e.id.slice(-6).toUpperCase()}`,
+            '-',
+            '-',
+            e.title || 'Expense Item',
+            e.paymentMode || 'Cash',
+            '0',
+            '0',
+            '0',
+            '0',
+            e.recordedBy || 'Admin',
+            `Category: ${e.category} | Amount: Rs. ${e.amount}`,
+          ]);
+        });
+      } else if (rType === 'orders') {
+        filename = `Vaa_Nanba_Orders_Ledger_${exportDateSuffix}.csv`;
+        csvRows.push(['Order #', 'Date & Time', 'Table', 'Customer', 'Items Ordered', 'Total Amount', 'Status', 'Bill ID']);
+        const csvOrders = orders.filter((o) => predicate(o.createdAt));
+        csvOrders.forEach((o) => {
+          const itemsStr = (o.items || []).map((i) => `${i.quantity}x ${i.name} (Rs.${i.price})`).join('; ');
+          const totalVal = (o.items || []).reduce((s, i) => s + i.price * i.quantity, 0);
+          csvRows.push([
+            `#${o.orderNumber}`,
+            o.createdAt || '',
+            o.tableName || 'Table',
+            o.customerName || 'Guest',
+            itemsStr,
+            String(totalVal),
+            o.status,
+            o.billId ? `#${o.billId.slice(-6).toUpperCase()}` : '-',
+          ]);
+        });
+      } else if (rType === 'discounts') {
+        filename = `Vaa_Nanba_Discounts_Ledger_${exportDateSuffix}.csv`;
+        csvRows.push(['Bill #', 'Date & Time', 'Table', 'Customer', 'Original Amount', 'Discount Given', 'Final Paid', 'Authorized By', 'Reason']);
+        const discPayments = csvPayments.filter((p) => (Number(p.discountAmount) || 0) > 0);
+        discPayments.forEach((p) => {
+          const matchingBill = bills.find((b) => b.id === p.billId || b.id === p.id);
+          csvRows.push([
+            `#${(p.billId || p.id).slice(-6).toUpperCase()}`,
+            p.timestamp || '',
+            matchingBill?.tableName || 'Counter',
+            p.customerName || matchingBill?.customerName || 'Guest',
+            String((p.amount || 0) + (p.discountAmount || 0)),
+            String(p.discountAmount || 0),
+            String(p.amount || 0),
+            p.discountAuthorizedBy || 'Admin',
+            p.discountReason || 'Authorized Discount',
+          ]);
+        });
+      } else if (rType === 'cancellations') {
+        filename = `Vaa_Nanba_Cancellations_Ledger_${exportDateSuffix}.csv`;
+        csvRows.push(['Void ID', 'Date & Time', 'Order #', 'Type', 'Items Voided', 'Voided Amount', 'Cancelled By', 'Reason']);
+        csvCancellations.forEach((c) => {
+          const itemDesc = c.type === 'full_order' ? `Full Order #${c.orderNumber}` : (c.items || []).map((it) => `${it.quantity}x ${it.name}`).join('; ');
+          csvRows.push([
+            `#${c.id.slice(-6).toUpperCase()}`,
+            c.cancelledAt || '',
+            `#${c.orderNumber}`,
+            c.type,
+            itemDesc,
+            String(c.totalAmount || 0),
+            c.cancelledBy || 'Cashier',
+            c.reason || 'Voided Item',
+          ]);
+        });
+      } else if (rType === 'expenses') {
+        filename = `Vaa_Nanba_Expenses_Ledger_${exportDateSuffix}.csv`;
+        csvRows.push(['Expense ID', 'Date', 'Title', 'Category', 'Amount (INR)', 'Payment Mode', 'Logged By', 'Sales Treatment']);
+        csvExpenses.forEach((e) => {
+          csvRows.push([
+            `#${e.id.slice(-6).toUpperCase()}`,
+            e.date || '',
+            e.title || '',
+            e.category || '',
+            String(e.amount || 0),
+            e.paymentMode || 'Cash',
+            e.recordedBy || 'Admin',
+            'Mark Only (Sales Untouched)',
+          ]);
+        });
+      }
+
+      const csvContent = '\uFEFF' + csvRows.map((r) => r.map(esc).join(',')).join('\r\n');
+      const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.setAttribute('href', url);
+      link.setAttribute('download', filename);
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      URL.revokeObjectURL(url);
+
+      addToast({
+        title: 'CSV Data Exported',
+        message: `${filename} downloaded successfully.`,
+        type: 'success',
+      });
+    } catch (err: any) {
+      console.error('CSV generation error:', err);
+      addToast({
+        title: 'CSV Export Error',
+        message: 'Could not generate CSV: ' + (err?.message || 'Unknown error'),
+        type: 'error',
+      });
     }
-    if (reportsTimeframe === 'month') {
-      return d.getMonth() === now.getMonth() && d.getFullYear() === now.getFullYear();
-    }
-    return true;
   };
+
+  // Timeframe filtering helper for live reports dashboard
+  const filterByTimeframe = getFilterPredicate();
 
   const filteredPayments = payments.filter((p) => filterByTimeframe(p.timestamp));
   const filteredPaidBills = bills.filter((b) => b.status === 'Paid' && filterByTimeframe(b.paidAt));
@@ -1488,6 +1854,24 @@ export const AdminView: React.FC = () => {
           </div>
 
           <div className="flex items-center gap-3">
+            {/* Live Multi-Device Sync Indicator */}
+            <button
+              onClick={() => {
+                refreshServerSync();
+                addToast({
+                  title: 'Real-time Sync',
+                  message: 'All device terminals, tables, and orders refreshed.',
+                  type: 'info',
+                });
+              }}
+              title="Click to manually refresh all live tables, orders and billing"
+              className="inline-flex items-center gap-1.5 text-[11px] font-bold px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200/90 hover:bg-emerald-100 transition-colors cursor-pointer"
+            >
+              <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
+              <span className="hidden sm:inline">Multi-Device Live Sync</span>
+              <span className="sm:hidden">Live</span>
+            </button>
+
             {/* Live Clock */}
             <div className="hidden sm:block text-right pr-2">
               <p className="text-xs text-slate-500 font-medium">{formatDate(currentTime)}</p>
@@ -3402,50 +3786,236 @@ export const AdminView: React.FC = () => {
           {/* ================= TAB 7: REPORTS & ANALYTICS ================= */}
           {activeTab === 'reports' && (
             <div className="space-y-6 animate-in fade-in duration-200">
-              {/* Report Header & Timeframe Filter */}
-              <div className="bg-white p-5 rounded-3xl border border-slate-200/90 shadow-xs flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
-                <div>
-                  <h3 className="text-base font-bold text-slate-900">Financial Reports & Profit / Loss Statement</h3>
-                  <p className="text-xs text-slate-500 mt-0.5">
-                    Order revenue, individual bills, kitchen stock purchases, operating expenses & net profit
-                  </p>
-                </div>
-
-                <div className="flex flex-wrap items-center gap-2.5 w-full md:w-auto">
-                  {/* Timeframe Chips */}
-                  <div className="flex bg-slate-100 p-1 rounded-xl border border-slate-200">
-                    {(
-                      [
-                        { id: 'today', label: 'Today' },
-                        { id: '7days', label: '7 Days' },
-                        { id: 'month', label: 'This Month' },
-                        { id: 'all', label: 'All Time' },
-                      ] as { id: 'today' | '7days' | 'month' | 'all'; label: string }[]
-                    ).map((tf) => (
-                      <button
-                        key={tf.id}
-                        onClick={() => setReportsTimeframe(tf.id)}
-                        className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
-                          reportsTimeframe === tf.id
-                            ? 'bg-white text-slate-900 shadow-2xs'
-                            : 'text-slate-600 hover:text-slate-900'
-                        }`}
-                      >
-                        {tf.label}
-                      </button>
-                    ))}
+              {/* Report Header & Advanced Timeframe Filter */}
+              <div className="bg-white p-5 sm:p-6 rounded-3xl border border-slate-200/90 shadow-xs space-y-4">
+                <div className="flex flex-col lg:flex-row items-start lg:items-center justify-between gap-4">
+                  <div>
+                    <h3 className="text-base sm:text-lg font-black text-slate-900 flex items-center gap-2">
+                      <BarChart3 className="w-5 h-5 text-emerald-600" />
+                      <span>Financial Reports &amp; Profit / Loss Audit</span>
+                    </h3>
+                    <p className="text-xs text-slate-500 mt-0.5">
+                      Itemized order revenue, individual customer bills, ingredients stock, expenses &amp; P&amp;L
+                    </p>
                   </div>
 
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={() => handleExportPDF()}
-                    leftIcon={<Download className="w-4 h-4 text-emerald-600" />}
-                    className="border-emerald-600 text-emerald-700 bg-emerald-50/50 hover:bg-emerald-100 font-bold"
-                  >
-                    Export PDF Report
-                  </Button>
+                  <div className="flex flex-wrap items-center gap-2.5 w-full lg:w-auto">
+                    {/* Dedicated Download Monthly Report Modal Trigger */}
+                    <button
+                      onClick={() => {
+                        setModalMonth(new Date().toISOString().slice(0, 7));
+                        setModalRangeType('fullMonth');
+                        setModalMonthEndDate(new Date().toISOString().slice(0, 10));
+                        setModalReportType(reportsSubTab);
+                        setShowMonthlyDownloadModal(true);
+                      }}
+                      className="px-3.5 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-xs flex items-center gap-2 shadow-xs transition-all active:scale-95 cursor-pointer"
+                    >
+                      <Calendar className="w-4 h-4 text-emerald-200" />
+                      <span>Download Monthly Report</span>
+                    </button>
+
+                    {/* Export Current View CSV Button */}
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => handleExportCSV()}
+                      leftIcon={<Download className="w-4 h-4 text-slate-600" />}
+                      className="border-slate-300 text-slate-700 bg-white hover:bg-slate-50 font-bold"
+                    >
+                      Export CSV
+                    </Button>
+
+                    {/* Export Current View PDF Button */}
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => handleExportPDF()}
+                      leftIcon={<Download className="w-4 h-4 text-emerald-600" />}
+                      className="border-emerald-600 text-emerald-700 bg-emerald-50/60 hover:bg-emerald-100 font-bold"
+                    >
+                      Export PDF Report
+                    </Button>
+                  </div>
                 </div>
+
+                {/* Primary Timeframe Selection Pills */}
+                <div className="flex flex-wrap items-center gap-1.5 p-1.5 bg-slate-50 border border-slate-200/80 rounded-2xl">
+                  {[
+                    { id: 'today', label: 'Today' },
+                    { id: 'yesterday', label: 'Yesterday' },
+                    { id: '7days', label: 'Last 7 Days' },
+                    { id: 'month', label: 'This Month' },
+                    { id: 'lastMonth', label: 'Last Month' },
+                    { id: 'specificDate', label: '📅 Specific Date' },
+                    { id: 'customRange', label: '🗓️ Date Range' },
+                    { id: 'monthly', label: '📆 Select Month' },
+                    { id: 'all', label: 'All Time' },
+                  ].map((tf) => (
+                    <button
+                      key={tf.id}
+                      onClick={() => setReportsTimeframe(tf.id as any)}
+                      className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+                        reportsTimeframe === tf.id
+                          ? 'bg-emerald-600 text-white shadow-xs'
+                          : 'text-slate-600 hover:text-slate-900 hover:bg-white/80'
+                      }`}
+                    >
+                      {tf.label}
+                    </button>
+                  ))}
+                </div>
+
+                {/* Specific Date Picker Panel */}
+                {reportsTimeframe === 'specificDate' && (
+                  <div className="p-4 bg-emerald-50/50 border border-emerald-200/80 rounded-2xl flex flex-col sm:flex-row sm:items-center justify-between gap-3 animate-in fade-in duration-150">
+                    <div className="flex items-center gap-3">
+                      <div className="w-9 h-9 rounded-xl bg-emerald-100 text-emerald-700 flex items-center justify-center shrink-0">
+                        <Calendar className="w-4 h-4" />
+                      </div>
+                      <div>
+                        <label className="block text-[11px] font-bold text-slate-700">Select Specific Report Date</label>
+                        <input
+                          type="date"
+                          value={specificDate}
+                          onChange={(e) => setSpecificDate(e.target.value)}
+                          className="mt-1 px-3 py-1.5 bg-white border border-slate-300 rounded-xl text-xs font-bold text-slate-800 shadow-2xs focus:ring-2 focus:ring-emerald-500 focus:outline-none"
+                        />
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-2">
+                      <button
+                        onClick={() => setSpecificDate(new Date().toISOString().slice(0, 10))}
+                        className="px-2.5 py-1 bg-white hover:bg-slate-50 border border-slate-200 rounded-lg text-xs font-bold text-slate-700 cursor-pointer"
+                      >
+                        Today
+                      </button>
+                      <button
+                        onClick={() => {
+                          const y = new Date();
+                          y.setDate(y.getDate() - 1);
+                          setSpecificDate(y.toISOString().slice(0, 10));
+                        }}
+                        className="px-2.5 py-1 bg-white hover:bg-slate-50 border border-slate-200 rounded-lg text-xs font-bold text-slate-700 cursor-pointer"
+                      >
+                        Yesterday
+                      </button>
+                      <span className="text-[11px] font-bold text-emerald-800 bg-emerald-100 px-2.5 py-1 rounded-lg">
+                        {filteredPayments.length} Sales • {formatINR(grossRevenue)}
+                      </span>
+                    </div>
+                  </div>
+                )}
+
+                {/* Custom Date Range Picker Panel */}
+                {reportsTimeframe === 'customRange' && (
+                  <div className="p-4 bg-emerald-50/50 border border-emerald-200/80 rounded-2xl flex flex-col lg:flex-row lg:items-center justify-between gap-4 animate-in fade-in duration-150">
+                    <div className="flex flex-wrap items-center gap-3">
+                      <div className="w-9 h-9 rounded-xl bg-emerald-100 text-emerald-700 flex items-center justify-center shrink-0">
+                        <Calendar className="w-4 h-4" />
+                      </div>
+                      <div>
+                        <label className="block text-[11px] font-bold text-slate-700">Start Date</label>
+                        <input
+                          type="date"
+                          value={customStartDate}
+                          onChange={(e) => setCustomStartDate(e.target.value)}
+                          className="mt-1 px-3 py-1.5 bg-white border border-slate-300 rounded-xl text-xs font-bold text-slate-800 shadow-2xs focus:ring-2 focus:ring-emerald-500 focus:outline-none"
+                        />
+                      </div>
+                      <span className="text-slate-400 font-bold mt-4">to</span>
+                      <div>
+                        <label className="block text-[11px] font-bold text-slate-700">End Date</label>
+                        <input
+                          type="date"
+                          value={customEndDate}
+                          onChange={(e) => setCustomEndDate(e.target.value)}
+                          className="mt-1 px-3 py-1.5 bg-white border border-slate-300 rounded-xl text-xs font-bold text-slate-800 shadow-2xs focus:ring-2 focus:ring-emerald-500 focus:outline-none"
+                        />
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        onClick={() => {
+                          const now = new Date();
+                          const past14 = new Date(now);
+                          past14.setDate(past14.getDate() - 14);
+                          setCustomStartDate(past14.toISOString().slice(0, 10));
+                          setCustomEndDate(now.toISOString().slice(0, 10));
+                        }}
+                        className="px-2.5 py-1 bg-white hover:bg-slate-50 border border-slate-200 rounded-lg text-xs font-bold text-slate-700 cursor-pointer"
+                      >
+                        Last 14 Days
+                      </button>
+                      <button
+                        onClick={() => {
+                          const now = new Date();
+                          const past30 = new Date(now);
+                          past30.setDate(past30.getDate() - 30);
+                          setCustomStartDate(past30.toISOString().slice(0, 10));
+                          setCustomEndDate(now.toISOString().slice(0, 10));
+                        }}
+                        className="px-2.5 py-1 bg-white hover:bg-slate-50 border border-slate-200 rounded-lg text-xs font-bold text-slate-700 cursor-pointer"
+                      >
+                        Last 30 Days
+                      </button>
+                      <span className="text-[11px] font-bold text-emerald-800 bg-emerald-100 px-2.5 py-1 rounded-lg">
+                        {filteredPayments.length} Bills • {formatINR(grossRevenue)}
+                      </span>
+                    </div>
+                  </div>
+                )}
+
+                {/* Monthly Selector Panel (With Optional Up-To-Date Limiter) */}
+                {reportsTimeframe === 'monthly' && (
+                  <div className="p-4 bg-emerald-50/50 border border-emerald-200/80 rounded-2xl flex flex-col lg:flex-row lg:items-center justify-between gap-4 animate-in fade-in duration-150">
+                    <div className="flex flex-wrap items-center gap-4">
+                      <div className="w-9 h-9 rounded-xl bg-emerald-100 text-emerald-700 flex items-center justify-center shrink-0">
+                        <Calendar className="w-4 h-4" />
+                      </div>
+                      <div>
+                        <label className="block text-[11px] font-bold text-slate-700">Select Month</label>
+                        <input
+                          type="month"
+                          value={selectedMonth}
+                          onChange={(e) => setSelectedMonth(e.target.value)}
+                          className="mt-1 px-3 py-1.5 bg-white border border-slate-300 rounded-xl text-xs font-bold text-slate-800 shadow-2xs focus:ring-2 focus:ring-emerald-500 focus:outline-none"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[11px] font-bold text-slate-700">
+                          Optional: Limit Up to Date in this Month
+                        </label>
+                        <div className="flex items-center gap-2 mt-1">
+                          <input
+                            type="date"
+                            value={monthEndDate}
+                            min={`${selectedMonth}-01`}
+                            max={`${selectedMonth}-31`}
+                            onChange={(e) => setMonthEndDate(e.target.value)}
+                            className="px-3 py-1.5 bg-white border border-slate-300 rounded-xl text-xs font-bold text-slate-800 shadow-2xs focus:ring-2 focus:ring-emerald-500 focus:outline-none"
+                          />
+                          {monthEndDate && (
+                            <button
+                              onClick={() => setMonthEndDate('')}
+                              className="text-xs text-slate-500 hover:text-rose-600 font-bold underline cursor-pointer"
+                            >
+                              Entire Month
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-2">
+                      <span className="text-[11px] font-bold text-emerald-800 bg-emerald-100 px-3 py-1.5 rounded-xl">
+                        {filteredPayments.length} Bills • {formatINR(grossRevenue)}
+                      </span>
+                    </div>
+                  </div>
+                )}
               </div>
 
               {/* Sub-tab Navigation inside Reports */}
@@ -6198,6 +6768,296 @@ export const AdminView: React.FC = () => {
           </div>
         </div>
       )}
+
+      {/* ================= MODAL: DOWNLOAD MONTHLY & CUSTOM REPORTS ================= */}
+      {showMonthlyDownloadModal && (() => {
+        // Calculate preview metrics dynamically for the modal selection
+        let mPredicateTf: any = 'monthly';
+        let mPredStart = customStartDate;
+        let mPredEnd = customEndDate;
+        let mPredSpec = specificDate;
+        let mPredMonth = modalMonth;
+        let mPredMonthEnd = '';
+
+        if (modalRangeType === 'fullMonth') {
+          mPredicateTf = 'monthly';
+          mPredMonth = modalMonth;
+          mPredMonthEnd = '';
+        } else if (modalRangeType === 'upToDate') {
+          mPredicateTf = 'monthly';
+          mPredMonth = modalMonth;
+          mPredMonthEnd = modalMonthEndDate;
+        }
+
+        const previewPredicate = getFilterPredicate(
+          mPredicateTf,
+          mPredStart,
+          mPredEnd,
+          mPredSpec,
+          mPredMonth,
+          mPredMonthEnd
+        );
+
+        const pPayments = payments.filter((p) => previewPredicate(p.timestamp));
+        const pPaidBills = bills.filter((b) => b.status === 'Paid' && previewPredicate(b.paidAt));
+        const pExpenses = expenses.filter((e) => previewPredicate(e.date));
+        const pRestocks = restockRecords.filter((r) => previewPredicate(r.timestamp));
+        const pCancellations = (cancellations || []).filter((c) => previewPredicate(c.cancelledAt));
+        const pDiscounts = pPayments.filter((p) => (Number(p.discountAmount) || 0) > 0);
+
+        const pGrossSales = pPayments.reduce((s, p) => s + p.amount, 0);
+        const pTotalDiscounts = pDiscounts.reduce((s, p) => s + (Number(p.discountAmount) || 0), 0);
+        const pTotalExpenses =
+          pExpenses.reduce((s, e) => s + e.amount, 0) + pRestocks.reduce((s, r) => s + r.totalCost, 0);
+
+        const [y, m] = (modalMonth || new Date().toISOString().slice(0, 7)).split('-');
+        const monthObj = new Date(Number(y), Number(m) - 1, 1);
+        const monthDisplay = isNaN(monthObj.getTime())
+          ? modalMonth
+          : monthObj.toLocaleString('en-US', { month: 'long', year: 'numeric' });
+
+        return (
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-900/60 backdrop-blur-xs animate-in fade-in overflow-y-auto">
+            <div className="bg-white rounded-3xl max-w-xl w-full p-5 sm:p-6 shadow-2xl border border-slate-200 space-y-5 animate-in zoom-in-95 my-8">
+              {/* Header */}
+              <div className="flex items-center justify-between pb-3 border-b border-slate-100">
+                <div className="flex items-center gap-2.5">
+                  <div className="w-10 h-10 rounded-2xl bg-emerald-100 text-emerald-800 flex items-center justify-center font-bold">
+                    <Calendar className="w-5 h-5" />
+                  </div>
+                  <div>
+                    <h3 className="text-base font-black text-slate-900">
+                      Download Monthly Financial Report
+                    </h3>
+                    <p className="text-xs text-slate-500 font-medium">
+                      Filter by month, specific date range, or month-to-date
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowMonthlyDownloadModal(false)}
+                  className="w-8 h-8 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-500 hover:text-slate-800 flex items-center justify-center transition-colors cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              {/* Month Selection & Range Mode */}
+              <div className="space-y-3">
+                <label className="block text-xs font-bold text-slate-700">
+                  1. Select Target Month
+                </label>
+                <div className="flex flex-wrap items-center gap-2">
+                  <input
+                    type="month"
+                    value={modalMonth}
+                    onChange={(e) => {
+                      setModalMonth(e.target.value);
+                      // Adjust month-to-date default
+                      if (e.target.value) {
+                        setModalMonthEndDate(`${e.target.value}-15`);
+                      }
+                    }}
+                    className="px-3.5 py-2 bg-slate-50 border border-slate-300 rounded-xl text-xs font-bold text-slate-900 focus:ring-2 focus:ring-emerald-500 focus:outline-none"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const curr = new Date().toISOString().slice(0, 7);
+                      setModalMonth(curr);
+                      setModalMonthEndDate(new Date().toISOString().slice(0, 10));
+                    }}
+                    className="px-3 py-2 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 rounded-xl text-xs font-bold transition-all cursor-pointer"
+                  >
+                    Current Month
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const d = new Date();
+                      d.setMonth(d.getMonth() - 1);
+                      const lastM = d.toISOString().slice(0, 7);
+                      setModalMonth(lastM);
+                      setModalMonthEndDate(`${lastM}-28`);
+                    }}
+                    className="px-3 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-bold transition-all cursor-pointer"
+                  >
+                    Previous Month
+                  </button>
+                </div>
+
+                {/* Range Mode Selector */}
+                <div className="pt-2">
+                  <label className="block text-xs font-bold text-slate-700 mb-1.5">
+                    2. Date Scope within {monthDisplay}
+                  </label>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setModalRangeType('fullMonth')}
+                      className={`p-3 rounded-2xl border text-left transition-all cursor-pointer ${
+                        modalRangeType === 'fullMonth'
+                          ? 'border-emerald-600 bg-emerald-50/80 ring-2 ring-emerald-500/20'
+                          : 'border-slate-200 hover:bg-slate-50'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between">
+                        <span className="text-xs font-black text-slate-900">Entire Month</span>
+                        {modalRangeType === 'fullMonth' && (
+                          <CheckCircle2 className="w-4 h-4 text-emerald-600" />
+                        )}
+                      </div>
+                      <p className="text-[11px] text-slate-500 mt-1">
+                        All transactions from 1st to end of {monthDisplay}
+                      </p>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => setModalRangeType('upToDate')}
+                      className={`p-3 rounded-2xl border text-left transition-all cursor-pointer ${
+                        modalRangeType === 'upToDate'
+                          ? 'border-emerald-600 bg-emerald-50/80 ring-2 ring-emerald-500/20'
+                          : 'border-slate-200 hover:bg-slate-50'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between">
+                        <span className="text-xs font-black text-slate-900">From 1st to Specific Date</span>
+                        {modalRangeType === 'upToDate' && (
+                          <CheckCircle2 className="w-4 h-4 text-emerald-600" />
+                        )}
+                      </div>
+                      <p className="text-[11px] text-slate-500 mt-1">
+                        Limit records from 1st of month up to selected day
+                      </p>
+                    </button>
+                  </div>
+
+                  {modalRangeType === 'upToDate' && (
+                    <div className="mt-3 p-3.5 bg-emerald-50/60 border border-emerald-200 rounded-2xl space-y-1.5 animate-in fade-in">
+                      <label className="block text-[11px] font-bold text-emerald-900">
+                        Select End Date in {monthDisplay}
+                      </label>
+                      <input
+                        type="date"
+                        value={modalMonthEndDate}
+                        min={`${modalMonth}-01`}
+                        max={`${modalMonth}-31`}
+                        onChange={(e) => setModalMonthEndDate(e.target.value)}
+                        className="px-3 py-1.5 bg-white border border-slate-300 rounded-xl text-xs font-bold text-slate-900 shadow-2xs focus:ring-2 focus:ring-emerald-500 focus:outline-none"
+                      />
+                    </div>
+                  )}
+                </div>
+
+                {/* Report Section */}
+                <div className="pt-2">
+                  <label className="block text-xs font-bold text-slate-700 mb-1.5">
+                    3. Report Type
+                  </label>
+                  <select
+                    value={modalReportType}
+                    onChange={(e) => setModalReportType(e.target.value)}
+                    className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-xs font-bold text-slate-900 focus:ring-2 focus:ring-emerald-500 focus:outline-none"
+                  >
+                    <option value="summary">Executive Summary &amp; P&amp;L (Bills, GST, Expenses)</option>
+                    <option value="orders">Orders &amp; Kitchen Tickets Ledger</option>
+                    <option value="discounts">Customer Discounts &amp; Authorizations Audit</option>
+                    <option value="cancellations">Order Cancellations &amp; Voids Audit</option>
+                    <option value="expenses">Operating &amp; Stock Expenses (Mark Only)</option>
+                  </select>
+                </div>
+
+                {/* Live Preview Card */}
+                <div className="p-3.5 bg-slate-50 border border-slate-200/90 rounded-2xl space-y-2">
+                  <div className="flex items-center justify-between text-xs font-bold text-slate-600">
+                    <span>Scope Preview:</span>
+                    <span className="text-emerald-800 bg-emerald-100 px-2 py-0.5 rounded-md font-black text-[11px]">
+                      {modalRangeType === 'fullMonth'
+                        ? `${monthDisplay} (Full)`
+                        : `${modalMonth}-01 to ${modalMonthEndDate}`}
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-3 gap-2 pt-1 border-t border-slate-200 text-center">
+                    <div className="p-2 bg-white rounded-xl border border-slate-100 shadow-2xs">
+                      <div className="text-[10px] text-slate-400 font-bold uppercase">Paid Bills</div>
+                      <div className="text-sm font-black text-slate-900 mt-0.5">{pPaidBills.length}</div>
+                    </div>
+                    <div className="p-2 bg-white rounded-xl border border-slate-100 shadow-2xs">
+                      <div className="text-[10px] text-emerald-600 font-bold uppercase">Sales Revenue</div>
+                      <div className="text-sm font-black text-emerald-700 mt-0.5">{formatINR(pGrossSales)}</div>
+                    </div>
+                    <div className="p-2 bg-white rounded-xl border border-slate-100 shadow-2xs">
+                      <div className="text-[10px] text-amber-600 font-bold uppercase">Expenses</div>
+                      <div className="text-sm font-black text-amber-700 mt-0.5">{formatINR(pTotalExpenses)}</div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              {/* Action Buttons */}
+              <div className="flex flex-col sm:flex-row items-center gap-2 pt-2 border-t border-slate-100">
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => {
+                    // Apply to current screen so user can view live on dashboard
+                    setReportsTimeframe('monthly');
+                    setSelectedMonth(modalMonth);
+                    setMonthEndDate(modalRangeType === 'upToDate' ? modalMonthEndDate : '');
+                    setReportsSubTab(modalReportType as any);
+                    setShowMonthlyDownloadModal(false);
+                    addToast({
+                      title: 'Filter Applied to Dashboard',
+                      message: `Viewing reports for ${monthDisplay} ${
+                        modalRangeType === 'upToDate' ? `(up to ${modalMonthEndDate})` : ''
+                      }`,
+                      type: 'info',
+                    });
+                  }}
+                  className="w-full sm:flex-1 text-xs font-bold border-slate-300 hover:bg-slate-50"
+                >
+                  Apply to Dashboard
+                </Button>
+
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => {
+                    handleExportCSV(modalReportType, {
+                      timeframe: 'monthly',
+                      month: modalMonth,
+                      monthEndDate: modalRangeType === 'upToDate' ? modalMonthEndDate : '',
+                    });
+                  }}
+                  leftIcon={<Download className="w-3.5 h-3.5 text-slate-600" />}
+                  className="w-full sm:w-auto text-xs font-bold border-slate-300 hover:bg-slate-50"
+                >
+                  Export CSV
+                </Button>
+
+                <Button
+                  type="button"
+                  variant="primary"
+                  onClick={() => {
+                    handleExportPDF(modalReportType, {
+                      timeframe: 'monthly',
+                      month: modalMonth,
+                      monthEndDate: modalRangeType === 'upToDate' ? modalMonthEndDate : '',
+                    });
+                    setShowMonthlyDownloadModal(false);
+                  }}
+                  leftIcon={<Download className="w-4 h-4 text-white" />}
+                  className="w-full sm:flex-1 text-xs font-bold bg-emerald-700 hover:bg-emerald-800 text-white shadow-xs"
+                >
+                  Download PDF Report
+                </Button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
 
       {/* ================= MODAL: CREATE / EDIT TABLE ================= */}
       {showTableModal && (

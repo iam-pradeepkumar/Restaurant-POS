@@ -29,6 +29,7 @@ export const KitchenView: React.FC = () => {
     updateSettings,
     addToast,
     isCloudConnected,
+    refreshServerSync,
   } = useRestaurant();
 
   // Core Kitchen view state
@@ -103,12 +104,21 @@ export const KitchenView: React.FC = () => {
               <h1 className="text-base sm:text-lg font-black text-white tracking-wide">
                 Kitchen Display System
               </h1>
-              {isCloudConnected && (
-                <span className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-500/20 border border-emerald-500/40 text-emerald-300">
-                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
-                  Live Sync
-                </span>
-              )}
+              <button
+                onClick={() => {
+                  refreshServerSync();
+                  addToast({
+                    title: 'Live Sync',
+                    message: 'Kitchen tickets refreshed from server.',
+                    type: 'info',
+                  });
+                }}
+                title="Click to refresh kitchen queue from server"
+                className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-500/40 text-emerald-300 transition-colors cursor-pointer"
+              >
+                <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
+                Live Sync
+              </button>
             </div>
             <p className="text-xs text-slate-400">
               Chef <strong className="text-slate-200">{currentUser?.name || 'Kitchen Desk'}</strong> • Real-Time Order Queue

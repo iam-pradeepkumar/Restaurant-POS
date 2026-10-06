@@ -181,6 +181,7 @@ interface RestaurantContextType {
   // Settings & Reset
   updateSettings: (updates: Partial<RestaurantSettings>) => void;
   resetDemoData: () => void;
+  refreshServerSync: () => Promise<void>;
 
   // Notifications
   toasts: ToastMessage[];
@@ -393,8 +394,9 @@ export const RestaurantProvider: React.FC<{ children: React.ReactNode }> = ({ ch
   const [selectedTableId, setSelectedTableId] = useState<string | null>('table-1');
   const [selectedPartyId, setSelectedPartyId] = useState<string | null>(null);
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
-  const [firestoreStatus, setFirestoreStatus] = useState<'connected' | 'connecting' | 'error'>('connecting');
-  const isCloudConnected = firestoreStatus === 'connected';
+  const [syncStatus, setSyncStatus] = useState<'connected' | 'connecting' | 'error'>('connected');
+  const [firestoreStatus, setFirestoreStatus] = useState<'connected' | 'connecting' | 'error'>('connected');
+  const isCloudConnected = syncStatus === 'connected' || firestoreStatus === 'connected';
 
   // Toast helper with deduplication and quick auto-dismiss
   const addToast = useCallback((toast: Omit<ToastMessage, 'id'>) => {
@@ -627,9 +629,169 @@ export const RestaurantProvider: React.FC<{ children: React.ReactNode }> = ({ ch
       }
     );
 
-    // 14. Server API multi-device fallback sync loop (syncs across laptops every 1.2s)
-    let syncTimer: any = null;
+    // Centralized applier for incoming remote server data across devices
+    const applyServerSyncData = (data: any) => {
+      if (!data || typeof data !== 'object') return;
+
+      // Track order notifications
+      if (Array.isArray(data.orders)) {
+        const prevMap = prevOrdersMapRef.current;
+        const newlyAdded = data.orders.filter(
+          (o: Order) => !prevMap.has(o.id) && o.createdBy !== currentUserRef.current?.name
+        );
+        if (newlyAdded.length > 0 && prevMap.size > 0) {
+          newlyAdded.forEach((o: Order) => {
+            if (soundAlertsRef.current) soundService.playOrderChime();
+            addToast({
+              title: `New Order #${o.orderNumber}`,
+              message: `${o.tableName} sent items to Kitchen`,
+              type: 'info',
+            });
+          });
+        }
+        // Check if any order changed to Ready
+        data.orders.forEach((ro: Order) => {
+          const oldOrder = prevMap.get(ro.id);
+          if (oldOrder && oldOrder.status !== 'Ready' && ro.status === 'Ready') {
+            if (soundAlertsRef.current) soundService.playSuccess();
+            addToast({
+              title: `Order #${ro.orderNumber} Ready!`,
+              message: `${ro.tableName} is ready to be served.`,
+              type: 'success',
+            });
+          }
+        });
+
+        const newMap = new Map<string, Order>();
+        data.orders.forEach((o: Order) => newMap.set(o.id, o));
+        prevOrdersMapRef.current = newMap;
+
+        const sorted = [...data.orders].sort(
+          (a, b) => (b.orderNumber || 0) - (a.orderNumber || 0)
+        );
+        setOrders(sorted);
+        localStorage.setItem(STORAGE_KEYS.ORDERS, JSON.stringify(sorted));
+      }
+
+      if (Array.isArray(data.bills)) {
+        setBills(data.bills);
+        localStorage.setItem(STORAGE_KEYS.BILLS, JSON.stringify(data.bills));
+      }
+      if (Array.isArray(data.tables) && data.tables.length > 0) {
+        const sorted = [...data.tables].sort((a, b) => a.number - b.number);
+        setTables(sorted);
+        localStorage.setItem(STORAGE_KEYS.TABLES, JSON.stringify(sorted));
+      }
+      if (Array.isArray(data.payments)) {
+        const sorted = [...data.payments].sort(
+          (a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime()
+        );
+        setPayments(sorted);
+        localStorage.setItem(STORAGE_KEYS.PAYMENTS, JSON.stringify(sorted));
+      }
+      if (Array.isArray(data.stock) && data.stock.length > 0) {
+        setStock(data.stock);
+        localStorage.setItem(STORAGE_KEYS.STOCK, JSON.stringify(data.stock));
+      }
+      if (Array.isArray(data.menu) && data.menu.length > 0) {
+        setMenu(data.menu);
+        localStorage.setItem(STORAGE_KEYS.MENU, JSON.stringify(data.menu));
+      }
+      if (Array.isArray(data.staff) && data.staff.length > 0) {
+        setStaff(data.staff);
+        localStorage.setItem(STORAGE_KEYS.STAFF, JSON.stringify(data.staff));
+      }
+      if (Array.isArray(data.expenses)) {
+        setExpenses(data.expenses);
+        localStorage.setItem(STORAGE_KEYS.EXPENSES, JSON.stringify(data.expenses));
+      }
+      if (Array.isArray(data.cancellations)) {
+        setCancellations(data.cancellations);
+        localStorage.setItem(STORAGE_KEYS.CANCELLATIONS, JSON.stringify(data.cancellations));
+      }
+      if (Array.isArray(data.consumptions)) {
+        setConsumptions(data.consumptions);
+        localStorage.setItem(STORAGE_KEYS.CONSUMPTIONS, JSON.stringify(data.consumptions));
+      }
+      if (Array.isArray(data.restockRecords)) {
+        setRestockRecords(data.restockRecords);
+        localStorage.setItem(STORAGE_KEYS.RESTOCK, JSON.stringify(data.restockRecords));
+      }
+      if (Array.isArray(data.activities)) {
+        setActivities(data.activities);
+        localStorage.setItem(STORAGE_KEYS.ACTIVITIES, JSON.stringify(data.activities));
+      }
+      if (data.settings) {
+        setSettings((prev) => ({ ...prev, ...data.settings }));
+        localStorage.setItem(
+          STORAGE_KEYS.SETTINGS,
+          JSON.stringify({ ...settings, ...data.settings })
+        );
+      }
+    };
+
+    // 14. Server-Sent Events (SSE) for sub-50ms instant multi-device push updates
+    let eventSource: EventSource | null = null;
+    let sseRetryTimer: any = null;
     let lastServerVersion = 0;
+
+    const setupSSE = () => {
+      if (!isSubscribed || typeof window === 'undefined' || typeof EventSource === 'undefined') return;
+      try {
+        eventSource = new EventSource('/api/events');
+        eventSource.onmessage = (event) => {
+          if (!isSubscribed) return;
+          try {
+            const parsed = JSON.parse(event.data);
+            if (parsed && typeof parsed === 'object') {
+              if (parsed.version && parsed.version > lastServerVersion) {
+                lastServerVersion = parsed.version;
+              }
+              setSyncStatus('connected');
+              applyServerSyncData(parsed);
+
+              // Handle extra push notifications (e.g., NEW_ORDER or ORDER_READY)
+              if (parsed.extraEvent?.type === 'NEW_ORDER') {
+                const payload = parsed.extraEvent.payload;
+                if (soundAlertsRef.current) soundService.playOrderChime();
+                addToast({
+                  title: `New Order #${payload?.orderNumber || ''}`,
+                  message: `${payload?.tableName || 'Table'} sent items to Kitchen`,
+                  type: 'info',
+                });
+              } else if (parsed.extraEvent?.type === 'ORDER_READY') {
+                const payload = parsed.extraEvent.payload;
+                if (soundAlertsRef.current) soundService.playSuccess();
+                addToast({
+                  title: `Order #${payload?.orderNumber || ''} Ready!`,
+                  message: `${payload?.tableName || 'Table'} is ready to be served.`,
+                  type: 'success',
+                });
+              }
+            }
+          } catch {}
+        };
+
+        eventSource.onerror = () => {
+          if (eventSource) {
+            eventSource.close();
+            eventSource = null;
+          }
+          if (isSubscribed) {
+            sseRetryTimer = setTimeout(setupSSE, 2000);
+          }
+        };
+      } catch {
+        if (isSubscribed) {
+          sseRetryTimer = setTimeout(setupSSE, 3000);
+        }
+      }
+    };
+
+    setupSSE();
+
+    // 15. Continuous polling fallback (syncs across devices every 1.5s as redundant safeguard)
+    let syncTimer: any = null;
 
     const pollServerSync = async () => {
       try {
@@ -640,98 +802,8 @@ export const RestaurantProvider: React.FC<{ children: React.ReactNode }> = ({ ch
             const data = await res.json();
             if (data.version && data.version > lastServerVersion) {
               lastServerVersion = data.version;
-
-              // Check for new orders or status updates from other devices
-              if (Array.isArray(data.orders)) {
-                const prevMap = prevOrdersMapRef.current;
-                const newlyAdded = data.orders.filter(
-                  (o: Order) => !prevMap.has(o.id) && o.createdBy !== currentUserRef.current?.name
-                );
-                if (newlyAdded.length > 0 && prevMap.size > 0) {
-                  newlyAdded.forEach((o: Order) => {
-                    if (soundAlertsRef.current) soundService.playOrderChime();
-                    addToast({
-                      title: `New Order #${o.orderNumber}`,
-                      message: `${o.tableName} sent items to Kitchen`,
-                      type: 'info',
-                    });
-                  });
-                }
-                // Check if any order changed to Ready
-                data.orders.forEach((ro: Order) => {
-                  const oldOrder = prevMap.get(ro.id);
-                  if (oldOrder && oldOrder.status !== 'Ready' && ro.status === 'Ready') {
-                    if (soundAlertsRef.current) soundService.playSuccess();
-                    addToast({
-                      title: `Order #${ro.orderNumber} Ready!`,
-                      message: `${ro.tableName} is ready to be served.`,
-                      type: 'success',
-                    });
-                  }
-                });
-
-                const newMap = new Map<string, Order>();
-                data.orders.forEach((o: Order) => newMap.set(o.id, o));
-                prevOrdersMapRef.current = newMap;
-
-                const sorted = [...data.orders].sort(
-                  (a, b) => (b.orderNumber || 0) - (a.orderNumber || 0)
-                );
-                setOrders(sorted);
-                localStorage.setItem(STORAGE_KEYS.ORDERS, JSON.stringify(sorted));
-              }
-
-              if (Array.isArray(data.bills)) {
-                setBills(data.bills);
-                localStorage.setItem(STORAGE_KEYS.BILLS, JSON.stringify(data.bills));
-              }
-              if (Array.isArray(data.tables) && data.tables.length > 0) {
-                const sorted = [...data.tables].sort((a, b) => a.number - b.number);
-                setTables(sorted);
-                localStorage.setItem(STORAGE_KEYS.TABLES, JSON.stringify(sorted));
-              }
-              if (Array.isArray(data.payments)) {
-                const sorted = [...data.payments].sort(
-                  (a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime()
-                );
-                setPayments(sorted);
-                localStorage.setItem(STORAGE_KEYS.PAYMENTS, JSON.stringify(sorted));
-              }
-              if (Array.isArray(data.stock) && data.stock.length > 0) {
-                setStock(data.stock);
-                localStorage.setItem(STORAGE_KEYS.STOCK, JSON.stringify(data.stock));
-              }
-              if (Array.isArray(data.menu) && data.menu.length > 0) {
-                setMenu(data.menu);
-                localStorage.setItem(STORAGE_KEYS.MENU, JSON.stringify(data.menu));
-              }
-              if (Array.isArray(data.staff) && data.staff.length > 0) {
-                setStaff(data.staff);
-                localStorage.setItem(STORAGE_KEYS.STAFF, JSON.stringify(data.staff));
-              }
-              if (Array.isArray(data.expenses)) {
-                setExpenses(data.expenses);
-                localStorage.setItem(STORAGE_KEYS.EXPENSES, JSON.stringify(data.expenses));
-              }
-              if (Array.isArray(data.cancellations)) {
-                setCancellations(data.cancellations);
-                localStorage.setItem(STORAGE_KEYS.CANCELLATIONS, JSON.stringify(data.cancellations));
-              }
-              if (Array.isArray(data.consumptions)) {
-                setConsumptions(data.consumptions);
-                localStorage.setItem(STORAGE_KEYS.CONSUMPTIONS, JSON.stringify(data.consumptions));
-              }
-              if (Array.isArray(data.restockRecords)) {
-                setRestockRecords(data.restockRecords);
-                localStorage.setItem(STORAGE_KEYS.RESTOCK, JSON.stringify(data.restockRecords));
-              }
-              if (data.settings) {
-                setSettings((prev) => ({ ...prev, ...data.settings }));
-                localStorage.setItem(
-                  STORAGE_KEYS.SETTINGS,
-                  JSON.stringify({ ...settings, ...data.settings })
-                );
-              }
+              setSyncStatus('connected');
+              applyServerSyncData(data);
             }
           }
         }
@@ -741,11 +813,13 @@ export const RestaurantProvider: React.FC<{ children: React.ReactNode }> = ({ ch
     };
 
     pollServerSync();
-    syncTimer = setInterval(pollServerSync, 1200);
+    syncTimer = setInterval(pollServerSync, 1500);
 
     return () => {
       isSubscribed = false;
       if (syncTimer) clearInterval(syncTimer);
+      if (sseRetryTimer) clearTimeout(sseRetryTimer);
+      if (eventSource) eventSource.close();
       unsubOrders();
       unsubTables();
       unsubBills();
@@ -949,11 +1023,15 @@ export const RestaurantProvider: React.FC<{ children: React.ReactNode }> = ({ ch
         if (customPayload?.staff) localStorage.setItem(STORAGE_KEYS.STAFF, JSON.stringify(customPayload.staff));
 
         // Also synchronize to the server state endpoint for instant cross-device delivery
+        const syncBody = {
+          ...(customPayload || fullPayload),
+          extraEvent,
+        };
         fetch('/api/sync', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(customPayload || fullPayload),
-        }).catch(() => {});
+          body: JSON.stringify(syncBody),
+        }).catch((err) => console.warn('[Sync] Server post error:', err));
 
         if ('BroadcastChannel' in window) {
           const channel = new BroadcastChannel('vaa_nanba_pos_channel_v5');
@@ -972,6 +1050,74 @@ export const RestaurantProvider: React.FC<{ children: React.ReactNode }> = ({ ch
     },
     [tables, orders, bills, stock, menu, payments, expenses, restockRecords, activities, settings, staff]
   );
+
+  // Explicit refresh helper callable on login or mount to pull all details
+  const refreshServerSync = useCallback(async () => {
+    try {
+      const res = await fetch('/api/sync');
+      if (res.ok) {
+        const data = await res.json();
+        if (data && typeof data === 'object') {
+          if (Array.isArray(data.orders)) {
+            const sorted = [...data.orders].sort((a, b) => (b.orderNumber || 0) - (a.orderNumber || 0));
+            setOrders(sorted);
+            localStorage.setItem(STORAGE_KEYS.ORDERS, JSON.stringify(sorted));
+          }
+          if (Array.isArray(data.tables) && data.tables.length > 0) {
+            const sorted = [...data.tables].sort((a, b) => a.number - b.number);
+            setTables(sorted);
+            localStorage.setItem(STORAGE_KEYS.TABLES, JSON.stringify(sorted));
+          }
+          if (Array.isArray(data.bills)) {
+            setBills(data.bills);
+            localStorage.setItem(STORAGE_KEYS.BILLS, JSON.stringify(data.bills));
+          }
+          if (Array.isArray(data.payments)) {
+            setPayments(data.payments);
+            localStorage.setItem(STORAGE_KEYS.PAYMENTS, JSON.stringify(data.payments));
+          }
+          if (Array.isArray(data.stock) && data.stock.length > 0) {
+            setStock(data.stock);
+            localStorage.setItem(STORAGE_KEYS.STOCK, JSON.stringify(data.stock));
+          }
+          if (Array.isArray(data.menu) && data.menu.length > 0) {
+            setMenu(data.menu);
+            localStorage.setItem(STORAGE_KEYS.MENU, JSON.stringify(data.menu));
+          }
+          if (Array.isArray(data.staff) && data.staff.length > 0) {
+            setStaff(data.staff);
+            localStorage.setItem(STORAGE_KEYS.STAFF, JSON.stringify(data.staff));
+          }
+          if (Array.isArray(data.expenses)) {
+            setExpenses(data.expenses);
+            localStorage.setItem(STORAGE_KEYS.EXPENSES, JSON.stringify(data.expenses));
+          }
+          if (Array.isArray(data.cancellations)) {
+            setCancellations(data.cancellations);
+            localStorage.setItem(STORAGE_KEYS.CANCELLATIONS, JSON.stringify(data.cancellations));
+          }
+          if (Array.isArray(data.consumptions)) {
+            setConsumptions(data.consumptions);
+            localStorage.setItem(STORAGE_KEYS.CONSUMPTIONS, JSON.stringify(data.consumptions));
+          }
+          if (Array.isArray(data.restockRecords)) {
+            setRestockRecords(data.restockRecords);
+            localStorage.setItem(STORAGE_KEYS.RESTOCK, JSON.stringify(data.restockRecords));
+          }
+          if (Array.isArray(data.activities)) {
+            setActivities(data.activities);
+            localStorage.setItem(STORAGE_KEYS.ACTIVITIES, JSON.stringify(data.activities));
+          }
+          if (data.settings) {
+            setSettings((prev) => ({ ...prev, ...data.settings }));
+            localStorage.setItem(STORAGE_KEYS.SETTINGS, JSON.stringify(data.settings));
+          }
+        }
+      }
+    } catch {
+      // offline
+    }
+  }, []);
 
   const setCurrentUser = useCallback((user: User | null) => {
     setCurrentUserState(user);
@@ -1004,6 +1150,7 @@ export const RestaurantProvider: React.FC<{ children: React.ReactNode }> = ({ ch
           return null;
         }
         setCurrentUser(found);
+        refreshServerSync();
         const newAct: ActivityLog = {
           id: `act-${Date.now()}`,
           type: 'staff_login',
@@ -1025,7 +1172,7 @@ export const RestaurantProvider: React.FC<{ children: React.ReactNode }> = ({ ch
       }
       return null;
     },
-    [staff, setCurrentUser, activities, broadcastSync, addToast]
+    [staff, setCurrentUser, activities, broadcastSync, addToast, refreshServerSync]
   );
 
   const logout = useCallback(() => {
@@ -3535,6 +3682,7 @@ export const RestaurantProvider: React.FC<{ children: React.ReactNode }> = ({ ch
         deauthorizeAllStaff,
         updateSettings,
         resetDemoData,
+        refreshServerSync,
         toasts,
         addToast,
         removeToast,

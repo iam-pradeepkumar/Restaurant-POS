@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useRestaurant } from '../../context/RestaurantContext';
 import { useNavigate } from 'react-router-dom';
 import { UserRole } from '../../types';
@@ -6,8 +6,13 @@ import { User, Lock, Eye, EyeOff, Sparkles, Sprout, ArrowRight, ShieldCheck } fr
 import { Button } from '../../components/common/Button';
 
 export const LoginView: React.FC = () => {
-  const { login, staff, settings } = useRestaurant();
+  const { login, staff, settings, refreshServerSync } = useRestaurant();
   const navigate = useNavigate();
+
+  // Refresh server sync immediately when opening login screen on any device
+  useEffect(() => {
+    refreshServerSync();
+  }, [refreshServerSync]);
 
   const [employeeId, setEmployeeId] = useState('EMP-101');
   const [password, setPassword] = useState('password123');
