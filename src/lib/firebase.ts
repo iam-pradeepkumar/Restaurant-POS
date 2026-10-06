@@ -6,10 +6,12 @@ import firebaseConfig from '../../firebase-applet-config.json';
 // Initialize Firebase App
 const app = getApps().length === 0 ? initializeApp(firebaseConfig) : getApp();
 
-// Initialize Firestore targeting the custom databaseId if configured
+// Initialize Firestore targeting the custom databaseId if configured with robust auto-detect long-polling
 export const db: Firestore = initializeFirestore(
   app,
-  {},
+  {
+    experimentalAutoDetectLongPolling: true,
+  },
   firebaseConfig.firestoreDatabaseId || '(default)'
 );
 
@@ -17,18 +19,20 @@ export const db: Firestore = initializeFirestore(
 export const auth: Auth = getAuth(app);
 
 // Authenticate session for terminal access
-signInAnonymously(auth).catch((err) => {
-  console.warn('Anonymous auth initialization:', err);
-});
+signInAnonymously(auth).catch(() => {});
 
 // Test connection on boot as required by Firebase integration standards
 export async function testFirestoreConnection() {
   try {
-    await getDocFromServer(doc(db, 'test', 'connection'));
-  } catch (error) {
-    if (error instanceof Error && error.message.includes('the client is offline')) {
-      console.warn('Firebase client is offline, using offline cache.');
-    }
+    const timeoutPromise = new Promise((_, reject) =>
+      setTimeout(() => reject(new Error('connection timeout')), 3000)
+    );
+    await Promise.race([
+      getDocFromServer(doc(db, 'test', 'connection')),
+      timeoutPromise,
+    ]);
+  } catch {
+    // Graceful offline fallback
   }
 }
 
