@@ -11,6 +11,8 @@ export interface User {
   active: boolean;
   authorized?: boolean; // Daily shift authorization granted by Admin
   authorizedAt?: string;
+  lastLoginAt?: string;
+  lastLogoutAt?: string;
 }
 
 export type TableStatus = 'Empty' | 'Active' | 'Pending'; // 'Pending' means Customer Finished / Bill Pending
@@ -104,7 +106,22 @@ export interface Order {
   status: OrderStatus;
   createdBy: string; // Waiter Name or ID
   createdAt: string; // ISO string
+  cookingStartedAt?: string; // When kitchen started prep
+  readyAt?: string; // When kitchen marked ready
+  deliveredAt?: string; // When waiter served / delivered to table
   updatedAt: string;
+}
+
+export interface StaffShiftLog {
+  id: string;
+  userId: string;
+  userName: string;
+  employeeId: string;
+  role: UserRole;
+  loginTime: string;
+  logoutTime?: string;
+  durationMinutes?: number;
+  date: string; // YYYY-MM-DD
 }
 
 export type PaymentMode = 'Cash' | 'UPI' | 'Cash & UPI' | 'Split' | 'Card';

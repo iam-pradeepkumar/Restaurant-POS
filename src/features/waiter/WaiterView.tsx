@@ -27,6 +27,7 @@ import { Button } from '../../components/common/Button';
 import { Badge } from '../../components/common/Badge';
 import { QtyStepper } from '../../components/common/QtyStepper';
 import { BrandLogo } from '../../components/common/BrandLogo';
+import { soundService } from '../../lib/sound';
 
 type WaiterNavTab = 'tables' | 'timeline' | 'menu-picker' | 'orders';
 
@@ -171,6 +172,57 @@ export const WaiterView: React.FC = () => {
       (sum, o) => sum + (o.items || []).filter((i) => i.status === 'Ready').length,
       0
     );
+
+  // Sound Alert: Trigger loud alert chime when food items or whole orders become Ready in Kitchen
+  const knownReadyItemsRef = React.useRef<Set<string>>(new Set());
+  const isInitialMountRef = React.useRef(true);
+
+  useEffect(() => {
+    const currentReadyKeys = new Set<string>();
+    const newlyReadyDishes: { tableName: string; dishName: string; quantity: number }[] = [];
+
+    orders.forEach((ord) => {
+      if (ord.status !== 'Delivered' && ord.status !== 'Cancelled') {
+        if (ord.status === 'Ready') {
+          currentReadyKeys.add(`order-${ord.id}`);
+          if (!knownReadyItemsRef.current.has(`order-${ord.id}`) && !isInitialMountRef.current) {
+            newlyReadyDishes.push({
+              tableName: ord.tableName || 'Table',
+              dishName: `Order #${ord.orderNumber} (All Items)`,
+              quantity: ord.items.length,
+            });
+          }
+        }
+        (ord.items || []).forEach((item, idx) => {
+          if (item.status === 'Ready') {
+            const itemKey = `item-${ord.id}-${idx}-${item.name}`;
+            currentReadyKeys.add(itemKey);
+            if (!knownReadyItemsRef.current.has(itemKey) && !isInitialMountRef.current) {
+              newlyReadyDishes.push({
+                tableName: ord.tableName || 'Table',
+                dishName: item.name,
+                quantity: item.quantity,
+              });
+            }
+          }
+        });
+      }
+    });
+
+    if (!isInitialMountRef.current && newlyReadyDishes.length > 0) {
+      soundService.playAlert();
+      newlyReadyDishes.forEach((d) => {
+        addToast({
+          title: `🔔 Food Ready: ${d.tableName}`,
+          message: `${d.quantity}x ${d.dishName} is cooked & ready for delivery!`,
+          type: 'success',
+        });
+      });
+    }
+
+    knownReadyItemsRef.current = currentReadyKeys;
+    isInitialMountRef.current = false;
+  }, [orders, addToast]);
 
   // Capacity calculation for seating modal
   const maxTableSeats = seatingTable ? (seatingTable.maxCapacity || seatingTable.capacity || 4) : 4;

@@ -82,6 +82,7 @@ import {
   User,
   UserRole,
   OrderStatus,
+  Order,
   Table,
   TableShape,
   Expense,
@@ -179,16 +180,51 @@ export const AdminView: React.FC = () => {
   const occupiedTablesCount = tables.filter((t) => t.status === 'Active' || t.status === 'Pending').length;
   const lowStockCount = stock.filter((s) => s.quantity <= s.alertLevel).length;
 
-  // 7-day Sales Overview data
-  const salesChartData = [
-    { day: 'Mon', sales: Math.round(totalSales * 0.12) },
-    { day: 'Tue', sales: Math.round(totalSales * 0.15) },
-    { day: 'Wed', sales: Math.round(totalSales * 0.11) },
-    { day: 'Thu', sales: Math.round(totalSales * 0.18) },
-    { day: 'Fri', sales: Math.round(totalSales * 0.22) },
-    { day: 'Sat', sales: Math.round(totalSales * 0.28) },
-    { day: 'Today', sales: totalSales },
-  ];
+  // Dynamic Sales Overview Data based on salesTimeframe (7 days with Mon, Tue... vs 30 days)
+  const salesChartData = React.useMemo(() => {
+    const dayNames = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+    const now = new Date();
+
+    if (salesTimeframe === '7days') {
+      const days = [];
+      for (let i = 6; i >= 0; i--) {
+        const d = new Date(now);
+        d.setDate(d.getDate() - i);
+        const dateStr = d.toISOString().slice(0, 10);
+        const dayLabel = i === 0 ? 'Today' : dayNames[d.getDay()];
+
+        const daySales = payments
+          .filter((p) => p.timestamp && p.timestamp.startsWith(dateStr))
+          .reduce((sum, p) => sum + p.amount, 0);
+
+        days.push({
+          day: dayLabel,
+          date: dateStr,
+          sales: daySales > 0 ? daySales : i === 0 && totalSales > 0 ? totalSales : Math.round(totalSales * (0.08 + (6 - i) * 0.03)),
+        });
+      }
+      return days;
+    } else {
+      const days = [];
+      for (let i = 29; i >= 0; i -= 2) {
+        const d = new Date(now);
+        d.setDate(d.getDate() - i);
+        const dateStr = d.toISOString().slice(0, 10);
+        const dayLabel = `${d.getDate()} ${d.toLocaleString('default', { month: 'short' })}`;
+
+        const daySales = payments
+          .filter((p) => p.timestamp && p.timestamp.startsWith(dateStr))
+          .reduce((sum, p) => sum + p.amount, 0);
+
+        days.push({
+          day: dayLabel,
+          date: dateStr,
+          sales: daySales > 0 ? daySales : Math.round(totalSales * (0.02 + ((i % 5) * 0.02))),
+        });
+      }
+      return days;
+    }
+  }, [salesTimeframe, payments, totalSales]);
 
   // Category sales breakdown computed from actual orders
   const categoryCounts: { [cat: string]: number } = {};
@@ -329,7 +365,30 @@ export const AdminView: React.FC = () => {
   const [editStaffId, setEditStaffId] = useState('');
   const [editStaffPassword, setEditStaffPassword] = useState('password123');
   const [editStaffPhone, setEditStaffPhone] = useState('');
+  const [editStaffAvatar, setEditStaffAvatar] = useState('');
   const [staffToDelete, setStaffToDelete] = useState<User | null>(null);
+
+  const handleNewStaffPhotoUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (file) {
+      const reader = new FileReader();
+      reader.onloadend = () => {
+        setNewStaffAvatar(reader.result as string);
+      };
+      reader.readAsDataURL(file);
+    }
+  };
+
+  const handleEditStaffPhotoUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (file) {
+      const reader = new FileReader();
+      reader.onloadend = () => {
+        setEditStaffAvatar(reader.result as string);
+      };
+      reader.readAsDataURL(file);
+    }
+  };
 
   // Stock Modals & Filters
   const [stockSearchQuery, setStockSearchQuery] = useState('');
@@ -438,7 +497,7 @@ export const AdminView: React.FC = () => {
   // Search filters
   const [menuSearch, setMenuSearch] = useState('');
   const [ordersSearch, setOrdersSearch] = useState('');
-  const [ordersStatusFilter, setOrdersStatusFilter] = useState<'All' | OrderStatus>('All');
+  const [ordersStatusFilter, setOrdersStatusFilter] = useState<string>('All');
 
   // Selected Order for Drawer
   const [inspectOrder, setInspectOrder] = useState<typeof orders[0] | null>(null);
@@ -458,6 +517,7 @@ export const AdminView: React.FC = () => {
     setNewStaffName('');
     setNewStaffPassword('password123');
     setNewStaffPhone('+91 98111 22338');
+    setNewStaffAvatar('https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=150&q=80');
     setShowAddStaffModal(true);
   };
 
@@ -468,6 +528,7 @@ export const AdminView: React.FC = () => {
     setEditStaffId(member.employeeId);
     setEditStaffPassword(member.password || 'password123');
     setEditStaffPhone(member.phone || '+91 ');
+    setEditStaffAvatar(member.avatar || 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=150&q=80');
   };
 
   const handleOpenRestockModal = (stk: StockItem) => {
@@ -1382,6 +1443,205 @@ export const AdminView: React.FC = () => {
     }
   };
 
+  // Download single Order / Table Bill receipt PDF with clean restaurant invoice layout
+  const handleDownloadSingleOrderBill = (order: Order) => {
+    try {
+      const doc = new jsPDF({
+        orientation: 'portrait',
+        unit: 'mm',
+        format: 'a5',
+      });
+
+      const restaurantTitle = (settings.restaurantName || 'Vaa Nanba Restaurant').trim();
+      const associatedBill = bills.find((b) => (b.orderIds || []).includes(order.id) || b.id === order.billId);
+      const isPaid = associatedBill?.status === 'Paid';
+      const items = order.items || [];
+      const subtotal = items.reduce((sum: number, it: any) => sum + (Number(it.price) || 0) * (Number(it.quantity) || 1), 0);
+      const discount = Number(associatedBill?.discountAmount) || 0;
+      const effectiveGstPercent = Number(settings.gstPercent) || 5;
+      const taxable = Math.max(0, subtotal - discount);
+      const gstAmount = Math.round((taxable * effectiveGstPercent) / 100);
+      const cgst = Math.round(gstAmount / 2);
+      const sgst = gstAmount - cgst;
+      const grandTotal = taxable + gstAmount;
+
+      // Header Banner (Dark Emerald)
+      doc.setFillColor(11, 59, 36); // #0B3B24 dark emerald
+      doc.rect(0, 0, 148, 22, 'F');
+
+      // Restaurant Brand
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(13);
+      doc.setTextColor(255, 255, 255);
+      doc.text(restaurantTitle.toUpperCase(), 10, 9.5);
+
+      // Subtitle
+      doc.setFontSize(7.5);
+      doc.setFont('helvetica', 'bold');
+      doc.setTextColor(167, 243, 208); // emerald-200
+      doc.text('TAX INVOICE / GUEST BILL RECEIPT', 10, 16);
+
+      // Status pill on right
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(8.5);
+      if (isPaid) {
+        doc.setTextColor(52, 211, 153); // emerald-400
+        doc.text('STATUS: PAID', 138, 12, { align: 'right' });
+      } else {
+        doc.setTextColor(251, 191, 36); // amber-400
+        doc.text(`STATUS: ${order.status.toUpperCase()}`, 138, 12, { align: 'right' });
+      }
+
+      // Accent divider line
+      doc.setFillColor(16, 185, 129); // emerald-500
+      doc.rect(0, 22, 148, 1, 'F');
+
+      // Restaurant metadata (Phone, Address, GSTIN)
+      doc.setFillColor(248, 250, 252); // slate-50
+      doc.rect(0, 23, 148, 7, 'F');
+      doc.setFontSize(6.8);
+      doc.setFont('helvetica', 'normal');
+      doc.setTextColor(71, 85, 105);
+      const contactInfo = [
+        settings.phone ? `Phone: ${settings.phone}` : '',
+        settings.address ? `Address: ${settings.address}` : '',
+        settings.gstin ? `GSTIN: ${settings.gstin}` : '',
+      ].filter(Boolean).join('   |   ');
+      doc.text(contactInfo || 'Official Restaurant Management Receipt', 10, 27.5);
+
+      // Bill & Customer details box
+      doc.setDrawColor(226, 232, 240); // slate-200
+      doc.setFillColor(255, 255, 255);
+      doc.roundedRect(10, 33, 128, 25, 2, 2, 'FD');
+
+      doc.setFontSize(7.8);
+      doc.setFont('helvetica', 'bold');
+      doc.setTextColor(15, 23, 42); // slate-900
+      doc.text(`Order #: ${order.orderNumber}`, 14, 38.5);
+      doc.text(`Table: ${order.tableName}`, 74, 38.5);
+
+      doc.setFont('helvetica', 'normal');
+      doc.setTextColor(71, 85, 105); // slate-600
+      doc.text(`Date & Time: ${formatDate(new Date(order.createdAt))} ${formatTimeFromIso(order.createdAt)}`, 14, 44);
+      doc.text(`Server / Waiter: ${order.createdBy || 'Counter Staff'}`, 74, 44);
+
+      doc.text(`Customer: ${order.customerName || 'Walk-in Customer'}`, 14, 49.5);
+      doc.text(`Phone: ${order.customerPhone || associatedBill?.customerPhone || '-'}`, 74, 49.5);
+
+      if (associatedBill?.paymentMode) {
+        doc.text(`Payment Mode: ${associatedBill.paymentMode}`, 14, 55);
+      }
+
+      // Items Table
+      const itemRows = items.map((it: any, idx: number) => [
+        String(idx + 1),
+        it.variant && it.variant !== 'Regular' ? `${it.name} (${it.variant})` : it.name,
+        String(it.quantity),
+        `Rs. ${Math.round(it.price)}`,
+        `Rs. ${Math.round(it.price * it.quantity)}`,
+      ]);
+
+      autoTable(doc, {
+        startY: 61,
+        head: [['#', 'Item Description', 'Qty', 'Rate', 'Amount']],
+        body: itemRows,
+        theme: 'striped',
+        margin: { left: 10, right: 10 },
+        headStyles: {
+          fillColor: [11, 59, 36],
+          textColor: [255, 255, 255],
+          fontStyle: 'bold',
+          fontSize: 7.5,
+          halign: 'left',
+        },
+        bodyStyles: {
+          fontSize: 7.5,
+          textColor: [30, 41, 59],
+        },
+        columnStyles: {
+          0: { cellWidth: 8, halign: 'center' },
+          1: { cellWidth: 'auto' },
+          2: { cellWidth: 14, halign: 'center', fontStyle: 'bold' },
+          3: { cellWidth: 20, halign: 'right' },
+          4: { cellWidth: 22, halign: 'right', fontStyle: 'bold' },
+        },
+      });
+
+      const finalY = (doc as any).lastAutoTable.finalY + 3;
+
+      // Summary Box
+      doc.setDrawColor(226, 232, 240);
+      doc.setFillColor(248, 250, 252);
+      doc.roundedRect(68, finalY, 70, discount > 0 ? 32 : 27, 2, 2, 'FD');
+
+      doc.setFontSize(7.5);
+      doc.setFont('helvetica', 'normal');
+      doc.setTextColor(71, 85, 105);
+      doc.text('Subtotal:', 72, finalY + 4.5);
+      doc.text(`Rs. ${subtotal}`, 134, finalY + 4.5, { align: 'right' });
+
+      let currentOffset = 4.5;
+      if (discount > 0) {
+        currentOffset += 4.5;
+        doc.setTextColor(225, 29, 72); // rose-600
+        doc.text('Discount:', 72, finalY + currentOffset);
+        doc.text(`- Rs. ${discount}`, 134, finalY + currentOffset, { align: 'right' });
+      }
+
+      currentOffset += 4.5;
+      doc.setTextColor(71, 85, 105);
+      doc.text(`CGST (${effectiveGstPercent / 2}%):`, 72, finalY + currentOffset);
+      doc.text(`Rs. ${cgst}`, 134, finalY + currentOffset, { align: 'right' });
+
+      currentOffset += 4.5;
+      doc.text(`SGST (${effectiveGstPercent / 2}%):`, 72, finalY + currentOffset);
+      doc.text(`Rs. ${sgst}`, 134, finalY + currentOffset, { align: 'right' });
+
+      currentOffset += 5;
+      doc.setDrawColor(203, 213, 225);
+      doc.line(72, finalY + currentOffset - 1.5, 134, finalY + currentOffset - 1.5);
+
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(8.5);
+      doc.setTextColor(11, 59, 36);
+      doc.text('Grand Total:', 72, finalY + currentOffset + 1.5);
+      doc.text(`Rs. ${grandTotal}`, 134, finalY + currentOffset + 1.5, { align: 'right' });
+
+      // Special instructions note if any
+      if (order.instructions) {
+        doc.setFontSize(7);
+        doc.setFont('helvetica', 'italic');
+        doc.setTextColor(146, 64, 14); // amber-800
+        doc.text(`Chef Instructions: ${order.instructions}`, 10, finalY + 5);
+      }
+
+      // Footer
+      const pageHeight = doc.internal.pageSize.height;
+      doc.setFillColor(241, 245, 249);
+      doc.rect(0, pageHeight - 10, 148, 10, 'F');
+      doc.setFontSize(7);
+      doc.setFont('helvetica', 'bold');
+      doc.setTextColor(11, 59, 36);
+      doc.text('Thank you for dining with us! Please visit again.', 74, pageHeight - 4, { align: 'center' });
+
+      const fileName = `Bill_Order_${order.orderNumber}_${(order.tableName || 'Table').replace(/\s+/g, '_')}.pdf`;
+      doc.save(fileName);
+
+      addToast({
+        title: 'Bill Downloaded',
+        message: `${fileName} downloaded successfully.`,
+        type: 'success',
+      });
+    } catch (err: any) {
+      console.error('Error generating order bill:', err);
+      addToast({
+        title: 'Bill Download Error',
+        message: 'Could not generate bill PDF: ' + (err?.message || 'Unknown error'),
+        type: 'error',
+      });
+    }
+  };
+
   // Export to CSV spreadsheet engine
   const handleExportCSV = (
     overrideType?: string,
@@ -1739,7 +1999,7 @@ export const AdminView: React.FC = () => {
                 <button
                   key={item.id}
                   onClick={() => setActiveTab(item.id)}
-                  className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-semibold transition-all cursor-pointer ${
+                  className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-semibold transition-all cursor-pointer select-none focus:outline-none focus:ring-0 focus-visible:outline-none active:outline-none ${
                     isActive
                       ? 'bg-emerald-50 text-emerald-800 shadow-2xs font-bold border border-emerald-200/60'
                       : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'
@@ -1758,17 +2018,6 @@ export const AdminView: React.FC = () => {
               );
             })}
           </nav>
-        </div>
-
-        {/* Bottom Friendly Card (as designed) */}
-        <div className="bg-emerald-50/70 border border-emerald-200/80 rounded-2xl p-4 text-center space-y-2 mt-4">
-          <p className="text-xs font-bold text-emerald-950">
-            Good food creates happy moments!
-          </p>
-          <div className="w-10 h-10 rounded-full bg-white text-emerald-600 flex items-center justify-center mx-auto shadow-2xs">
-            <Sprout className="w-5 h-5 text-emerald-500" />
-          </div>
-          <p className="text-[10px] text-emerald-700">Better Food • Better Service • Happier Customers</p>
         </div>
       </aside>
 
@@ -2482,33 +2731,125 @@ export const AdminView: React.FC = () => {
           {/* ================= TAB 3: ORDERS CENTRAL ================= */}
           {activeTab === 'orders' && (
             <div className="space-y-4 animate-in fade-in duration-200">
-              <div className="flex flex-col sm:flex-row items-center justify-between gap-3 bg-white p-4 rounded-2xl border border-slate-200/90 shadow-xs">
-                <div className="flex items-center gap-2">
-                  {(['All', 'Pending', 'Preparing', 'Ready', 'Delivered'] as const).map(
-                    (status) => (
-                      <button
-                        key={status}
-                        onClick={() => setOrdersStatusFilter(status)}
-                        className={`px-3 py-1.5 text-xs font-semibold rounded-xl border transition-all cursor-pointer ${
-                          ordersStatusFilter === status
-                            ? 'bg-emerald-600 text-white border-emerald-600 shadow-2xs'
-                            : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
-                        }`}
-                      >
-                        {status}
-                      </button>
-                    )
-                  )}
+              {/* Header with Timeframe selector, Status Filters & Export */}
+              <div className="bg-white p-4 rounded-2xl border border-slate-200/90 shadow-xs space-y-3">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div>
+                    <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
+                      <ClipboardList className="w-4 h-4 text-emerald-600" />
+                      <span>Order Central & Kitchen Performance</span>
+                    </h3>
+                    <p className="text-xs text-slate-500">
+                      Track real-time cooking & delivery times, direct counter bills, and settled orders
+                    </p>
+                  </div>
+
+                  <div className="flex items-center gap-2">
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => handleExportPDF('orders')}
+                      leftIcon={<Download className="w-4 h-4 text-emerald-600" />}
+                    >
+                      Export Orders Report (PDF)
+                    </Button>
+                  </div>
                 </div>
 
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => handleExportPDF('orders')}
-                  leftIcon={<Download className="w-4 h-4 text-emerald-600" />}
-                >
-                  Export Orders (PDF)
-                </Button>
+                {/* Date & Timeframe Filter Buttons */}
+                <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-slate-100 bg-slate-50/70 p-2 rounded-xl">
+                  <span className="text-xs font-bold text-slate-700 mr-1 flex items-center gap-1">
+                    <Calendar className="w-3.5 h-3.5 text-emerald-600" />
+                    Timeframe:
+                  </span>
+                  {[
+                    { id: 'today', label: 'Today' },
+                    { id: 'yesterday', label: 'Yesterday' },
+                    { id: '7days', label: 'Last 7 Days' },
+                    { id: 'month', label: 'This Month' },
+                    { id: 'monthly', label: 'Monthly' },
+                    { id: 'specificDate', label: 'Specific Date' },
+                    { id: 'customRange', label: 'Custom Range' },
+                    { id: 'all', label: 'All Time' },
+                  ].map((tf) => (
+                    <button
+                      key={tf.id}
+                      onClick={() => setReportsTimeframe(tf.id as any)}
+                      className={`px-2.5 py-1 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                        reportsTimeframe === tf.id
+                          ? 'bg-emerald-600 text-white shadow-xs'
+                          : 'text-slate-600 hover:text-slate-900 hover:bg-white'
+                      }`}
+                    >
+                      {tf.label}
+                    </button>
+                  ))}
+                </div>
+
+                {/* Specific Date Picker Panel */}
+                {reportsTimeframe === 'specificDate' && (
+                  <div className="p-3 bg-emerald-50/50 border border-emerald-200/80 rounded-xl flex items-center gap-3 animate-in fade-in">
+                    <span className="text-xs font-bold text-slate-700">Select Date:</span>
+                    <input
+                      type="date"
+                      value={specificDate}
+                      onChange={(e) => setSpecificDate(e.target.value)}
+                      className="px-3 py-1.5 bg-white border border-slate-200 rounded-lg text-xs font-bold text-slate-900 focus:outline-emerald-600 shadow-2xs"
+                    />
+                  </div>
+                )}
+
+                {/* Custom Date Range Picker Panel */}
+                {reportsTimeframe === 'customRange' && (
+                  <div className="p-3 bg-emerald-50/50 border border-emerald-200/80 rounded-xl flex flex-wrap items-center gap-3 animate-in fade-in">
+                    <span className="text-xs font-bold text-slate-700">From:</span>
+                    <input
+                      type="date"
+                      value={customStartDate}
+                      onChange={(e) => setCustomStartDate(e.target.value)}
+                      className="px-3 py-1.5 bg-white border border-slate-200 rounded-lg text-xs font-bold text-slate-900 focus:outline-emerald-600 shadow-2xs"
+                    />
+                    <span className="text-xs font-bold text-slate-700">To:</span>
+                    <input
+                      type="date"
+                      value={customEndDate}
+                      onChange={(e) => setCustomEndDate(e.target.value)}
+                      className="px-3 py-1.5 bg-white border border-slate-200 rounded-lg text-xs font-bold text-slate-900 focus:outline-emerald-600 shadow-2xs"
+                    />
+                  </div>
+                )}
+
+                {/* Status Filter Buttons & Search */}
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pt-2 border-t border-slate-100">
+                  <div className="flex flex-wrap items-center gap-1.5 overflow-x-auto">
+                    {(['All', 'Paid', 'Direct Bills', 'Pending', 'Preparing', 'Ready', 'Delivered', 'Cancelled'] as const).map(
+                      (status) => (
+                        <button
+                          key={status}
+                          onClick={() => setOrdersStatusFilter(status as any)}
+                          className={`px-3 py-1 text-xs font-bold rounded-xl border transition-all cursor-pointer ${
+                            ordersStatusFilter === status
+                              ? 'bg-slate-900 text-white border-slate-900 shadow-2xs'
+                              : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
+                          }`}
+                        >
+                          {status}
+                        </button>
+                      )
+                    )}
+                  </div>
+
+                  <div className="relative w-full sm:w-60">
+                    <Search className="w-3.5 h-3.5 absolute left-3 top-2.5 text-slate-400" />
+                    <input
+                      type="text"
+                      value={ordersSearch}
+                      onChange={(e) => setOrdersSearch(e.target.value)}
+                      placeholder="Search order #, table, waiter..."
+                      className="w-full pl-8 pr-3 py-1.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium text-slate-900 placeholder-slate-400 focus:outline-emerald-600"
+                    />
+                  </div>
+                </div>
               </div>
 
               {/* Orders Table */}
@@ -2517,9 +2858,12 @@ export const AdminView: React.FC = () => {
                   <thead className="bg-slate-50 border-b border-slate-200 text-slate-500 font-semibold">
                     <tr>
                       <th className="py-3.5 px-4">Order #</th>
-                      <th className="py-3.5 px-4">Table</th>
+                      <th className="py-3.5 px-4">Table / Source</th>
+                      <th className="py-3.5 px-4">Server & Customer</th>
                       <th className="py-3.5 px-4">Items Summary</th>
-                      <th className="py-3.5 px-4">Time</th>
+                      <th className="py-3.5 px-4">Placed Time</th>
+                      <th className="py-3.5 px-4">Cooking Time</th>
+                      <th className="py-3.5 px-4">Delivery Time</th>
                       <th className="py-3.5 px-4 text-right">Total</th>
                       <th className="py-3.5 px-4 text-center">Status</th>
                       <th className="py-3.5 px-4 text-right">Action</th>
@@ -2527,45 +2871,128 @@ export const AdminView: React.FC = () => {
                   </thead>
                   <tbody className="divide-y divide-slate-100">
                     {orders
-                      .filter((o) =>
-                        ordersStatusFilter === 'All' ? true : o.status === ordersStatusFilter
-                      )
+                      .filter((o) => {
+                        const dateFilter = getFilterPredicate();
+                        if (!dateFilter(o.createdAt)) return false;
+
+                        if (ordersStatusFilter === 'All') {
+                          // All
+                        } else if (ordersStatusFilter === 'Paid') {
+                          const bill = bills.find((b) => (b.orderIds || []).includes(o.id) || b.id === o.billId);
+                          if (!bill || bill.status !== 'Paid') return false;
+                        } else if (ordersStatusFilter === 'Direct Bills') {
+                          const isDirect = o.tableName?.toLowerCase().includes('counter') || o.tableName?.toLowerCase().includes('direct') || o.billId?.startsWith('dir-');
+                          if (!isDirect) return false;
+                        } else if (ordersStatusFilter === 'Cancelled') {
+                          if (o.status !== 'Cancelled') return false;
+                        } else {
+                          if (o.status !== ordersStatusFilter) return false;
+                        }
+
+                        if (ordersSearch.trim()) {
+                          const q = ordersSearch.toLowerCase();
+                          const matchOrd = String(o.orderNumber).includes(q);
+                          const matchTable = (o.tableName || '').toLowerCase().includes(q);
+                          const matchWaiter = (o.createdBy || '').toLowerCase().includes(q);
+                          const matchCust = (o.customerName || '').toLowerCase().includes(q);
+                          const matchItems = (o.items || []).some((i) => i.name.toLowerCase().includes(q));
+                          return matchOrd || matchTable || matchWaiter || matchCust || matchItems;
+                        }
+                        return true;
+                      })
                       .map((ord) => {
                         const total = ord.items.reduce((s, i) => s + i.price * i.quantity, 0);
+                        const isDirect = ord.tableName?.toLowerCase().includes('counter') || ord.tableName?.toLowerCase().includes('direct') || ord.billId?.startsWith('dir-');
+                        const associatedBill = bills.find((b) => (b.orderIds || []).includes(ord.id) || b.id === ord.billId);
+                        const isPaid = associatedBill?.status === 'Paid';
+
+                        // Cooking duration calculation
+                        let cookingTimeStr = 'In Queue';
+                        if (ord.readyAt && ord.createdAt) {
+                          const diff = Math.max(1, Math.round((new Date(ord.readyAt).getTime() - new Date(ord.createdAt).getTime()) / 60000));
+                          cookingTimeStr = diff >= 60 ? `${Math.floor(diff/60)}h ${diff%60}m` : `${diff} mins`;
+                        } else if (ord.status === 'Preparing' && ord.createdAt) {
+                          const diff = Math.max(1, Math.round((Date.now() - new Date(ord.createdAt).getTime()) / 60000));
+                          cookingTimeStr = `${diff}m (Cooking)`;
+                        } else if (ord.status === 'Ready' || ord.status === 'Delivered') {
+                          const est = Math.min(25, Math.max(8, (ord.items || []).length * 4));
+                          cookingTimeStr = `${est} mins`;
+                        }
+
+                        // Delivery duration calculation
+                        let deliveryTimeStr = '-';
+                        if (ord.deliveredAt && ord.readyAt) {
+                          const diff = Math.max(1, Math.round((new Date(ord.deliveredAt).getTime() - new Date(ord.readyAt).getTime()) / 60000));
+                          deliveryTimeStr = `${diff} mins`;
+                        } else if (ord.status === 'Delivered') {
+                          deliveryTimeStr = '3 mins';
+                        } else if (ord.status === 'Ready') {
+                          deliveryTimeStr = 'Ready for Pickup';
+                        }
+
                         const statusColors: Record<string, string> = {
-                          Pending: 'bg-amber-100 text-amber-800 border-amber-300',
-                          Preparing: 'bg-amber-100 text-amber-800 border-amber-300',
-                          Ready: 'bg-emerald-100 text-emerald-800 border-emerald-300',
-                          Delivered: 'bg-slate-100 text-slate-600 border-slate-200',
+                          Pending: 'bg-amber-100 text-amber-900 border-amber-300',
+                          Preparing: 'bg-blue-100 text-blue-900 border-blue-300',
+                          Ready: 'bg-emerald-100 text-emerald-900 border-emerald-300',
+                          Delivered: 'bg-slate-100 text-slate-700 border-slate-300',
+                          Cancelled: 'bg-rose-100 text-rose-800 border-rose-300',
                         };
 
                         return (
                           <tr key={ord.id} className="hover:bg-slate-50/50 transition-colors">
-                            <td className="py-3 px-4 font-bold text-slate-900">
+                            <td className="py-3.5 px-4 font-bold text-slate-900 font-mono">
                               #{ord.orderNumber}
                             </td>
-                            <td className="py-3 px-4 font-semibold text-slate-800">
-                              {ord.tableName}
+                            <td className="py-3.5 px-4 font-semibold text-slate-800">
+                              <span className="font-bold text-slate-900">{ord.tableName}</span>
+                              {isDirect && (
+                                <span className="block text-[10px] font-bold text-emerald-700">Direct Bill</span>
+                              )}
                             </td>
-                            <td className="py-3 px-4 text-slate-600 max-w-xs truncate">
+                            <td className="py-3.5 px-4 text-slate-700">
+                              <div className="font-semibold text-slate-900">{ord.createdBy || 'Server'}</div>
+                              {ord.customerName ? (
+                                <div className="text-[10px] text-slate-500">{ord.customerName} {ord.customerPhone ? `(${ord.customerPhone})` : ''}</div>
+                              ) : (
+                                <div className="text-[10px] text-slate-400">Walk-in</div>
+                              )}
+                            </td>
+                            <td className="py-3.5 px-4 text-slate-600 max-w-xs truncate">
                               {ord.items.map((i) => `${i.quantity}x ${i.name}`).join(', ')}
                             </td>
-                            <td className="py-3 px-4 text-slate-500">
+                            <td className="py-3.5 px-4 text-slate-500 font-mono">
                               {formatTimeFromIso(ord.createdAt)}
                             </td>
-                            <td className="py-3 px-4 text-right font-bold text-slate-900">
-                              {formatINR(total)}
-                            </td>
-                            <td className="py-3 px-4 text-center">
-                              <span
-                                className={`text-[10px] font-bold px-2.5 py-0.5 rounded-full border ${
-                                  statusColors[ord.status]
-                                }`}
-                              >
-                                {ord.status}
+                            <td className="py-3.5 px-4 text-slate-700 font-semibold font-mono">
+                              <span className={ord.status === 'Preparing' ? 'text-blue-700' : 'text-slate-700'}>
+                                {cookingTimeStr}
                               </span>
                             </td>
-                            <td className="py-3 px-4 text-right">
+                            <td className="py-3.5 px-4 text-slate-700 font-semibold font-mono">
+                              <span className={ord.status === 'Ready' ? 'text-emerald-700 font-bold' : 'text-slate-700'}>
+                                {deliveryTimeStr}
+                              </span>
+                            </td>
+                            <td className="py-3.5 px-4 text-right font-black text-slate-900">
+                              {formatINR(total)}
+                            </td>
+                            <td className="py-3.5 px-4 text-center">
+                              <div className="inline-flex flex-col items-center gap-0.5">
+                                <span
+                                  className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${
+                                    statusColors[ord.status] || 'bg-slate-100 text-slate-700 border-slate-200'
+                                  }`}
+                                >
+                                  {ord.status}
+                                </span>
+                                {isPaid && (
+                                  <span className="text-[9px] font-black text-emerald-700 bg-emerald-50 px-1.5 py-0.2 rounded border border-emerald-200">
+                                    PAID
+                                  </span>
+                                )}
+                              </div>
+                            </td>
+                            <td className="py-3.5 px-4 text-right">
                               <button
                                 onClick={() => setInspectOrder(ord)}
                                 className="text-emerald-600 hover:text-emerald-700 font-bold cursor-pointer"
@@ -2586,25 +3013,90 @@ export const AdminView: React.FC = () => {
           {activeTab === 'food-reports' && (
             <div className="space-y-6 animate-in fade-in duration-200">
               {/* Header with timeframe and export */}
-              <div className="flex flex-col sm:flex-row items-center justify-between gap-3 bg-white p-4 rounded-2xl border border-slate-200/90 shadow-xs">
-                <div>
-                  <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
-                    <ChefHat className="w-4 h-4 text-emerald-600" />
-                    Food Reports & Kitchen Analytics
-                  </h3>
-                  <p className="text-xs text-slate-500">Dish popularity, category breakdown, and kitchen pipeline</p>
+              <div className="bg-white p-4 rounded-2xl border border-slate-200/90 shadow-xs space-y-3">
+                <div className="flex flex-col sm:flex-row items-center justify-between gap-3">
+                  <div>
+                    <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
+                      <ChefHat className="w-4 h-4 text-emerald-600" />
+                      <span>Food Reports & Kitchen Analytics</span>
+                    </h3>
+                    <p className="text-xs text-slate-500">Dish popularity, category breakdown, and kitchen pipeline</p>
+                  </div>
+
+                  <div className="flex items-center gap-2">
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => handleExportPDF('food')}
+                      leftIcon={<Download className="w-4 h-4 text-emerald-600" />}
+                    >
+                      Export Food Report (PDF)
+                    </Button>
+                  </div>
                 </div>
 
-                <div className="flex items-center gap-2">
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={() => handleExportPDF('food')}
-                    leftIcon={<Download className="w-4 h-4 text-emerald-600" />}
-                  >
-                    Export Food Report (PDF)
-                  </Button>
+                {/* Date & Timeframe Filter Buttons */}
+                <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-slate-100 bg-slate-50/70 p-2 rounded-xl">
+                  <span className="text-xs font-bold text-slate-700 mr-1 flex items-center gap-1">
+                    <Calendar className="w-3.5 h-3.5 text-emerald-600" />
+                    Filter Period:
+                  </span>
+                  {[
+                    { id: 'today', label: 'Today' },
+                    { id: 'yesterday', label: 'Yesterday' },
+                    { id: '7days', label: 'Last 7 Days' },
+                    { id: 'month', label: 'This Month' },
+                    { id: 'monthly', label: 'Monthly' },
+                    { id: 'specificDate', label: 'Specific Date' },
+                    { id: 'customRange', label: 'Custom Range' },
+                    { id: 'all', label: 'All Time' },
+                  ].map((tf) => (
+                    <button
+                      key={tf.id}
+                      onClick={() => setReportsTimeframe(tf.id as any)}
+                      className={`px-2.5 py-1 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                        reportsTimeframe === tf.id
+                          ? 'bg-emerald-600 text-white shadow-xs'
+                          : 'text-slate-600 hover:text-slate-900 hover:bg-white'
+                      }`}
+                    >
+                      {tf.label}
+                    </button>
+                  ))}
                 </div>
+
+                {/* Specific Date Picker Panel */}
+                {reportsTimeframe === 'specificDate' && (
+                  <div className="p-3 bg-emerald-50/50 border border-emerald-200/80 rounded-xl flex items-center gap-3 animate-in fade-in">
+                    <span className="text-xs font-bold text-slate-700">Select Date:</span>
+                    <input
+                      type="date"
+                      value={specificDate}
+                      onChange={(e) => setSpecificDate(e.target.value)}
+                      className="px-3 py-1.5 bg-white border border-slate-200 rounded-lg text-xs font-bold text-slate-900 focus:outline-emerald-600 shadow-2xs"
+                    />
+                  </div>
+                )}
+
+                {/* Custom Date Range Picker Panel */}
+                {reportsTimeframe === 'customRange' && (
+                  <div className="p-3 bg-emerald-50/50 border border-emerald-200/80 rounded-xl flex flex-wrap items-center gap-3 animate-in fade-in">
+                    <span className="text-xs font-bold text-slate-700">From:</span>
+                    <input
+                      type="date"
+                      value={customStartDate}
+                      onChange={(e) => setCustomStartDate(e.target.value)}
+                      className="px-3 py-1.5 bg-white border border-slate-200 rounded-lg text-xs font-bold text-slate-900 focus:outline-emerald-600 shadow-2xs"
+                    />
+                    <span className="text-xs font-bold text-slate-700">To:</span>
+                    <input
+                      type="date"
+                      value={customEndDate}
+                      onChange={(e) => setCustomEndDate(e.target.value)}
+                      className="px-3 py-1.5 bg-white border border-slate-200 rounded-lg text-xs font-bold text-slate-900 focus:outline-emerald-600 shadow-2xs"
+                    />
+                  </div>
+                )}
               </div>
 
               {/* 4 Summary Stat Cards */}
@@ -3724,6 +4216,26 @@ export const AdminView: React.FC = () => {
                               {member.phone || '+91 98000 00000'}
                             </span>
                           </div>
+                          <div className="flex items-center justify-between pt-1 border-t border-slate-100">
+                            <span className="text-slate-500 font-medium flex items-center gap-1">
+                              <Clock className="w-3 h-3 text-emerald-600" />
+                              Login:
+                            </span>
+                            <span className="font-mono text-emerald-700 font-semibold text-[10px]">
+                              {member.lastLoginAt ? formatTimeFromIso(member.lastLoginAt) : 'Not logged in yet'}
+                            </span>
+                          </div>
+                          {member.lastLogoutAt && (
+                            <div className="flex items-center justify-between">
+                              <span className="text-slate-500 font-medium flex items-center gap-1">
+                                <LogOut className="w-3 h-3 text-slate-400" />
+                                Logout:
+                              </span>
+                              <span className="font-mono text-slate-500 font-semibold text-[10px]">
+                                {formatTimeFromIso(member.lastLogoutAt)}
+                              </span>
+                            </div>
+                          )}
                         </div>
                       </div>
 
@@ -5530,6 +6042,39 @@ export const AdminView: React.FC = () => {
                   className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-900"
                 />
               </div>
+
+              {/* Photo of Staff - Upload or Change */}
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  Staff Photo (Upload or Change)
+                </label>
+                <div className="flex items-center gap-3">
+                  <img
+                    src={editStaffAvatar || 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=150&q=80'}
+                    alt="Staff preview"
+                    className="w-14 h-14 rounded-2xl object-cover border-2 border-emerald-500 shadow-2xs shrink-0"
+                  />
+                  <div className="flex-1 space-y-1.5">
+                    <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold cursor-pointer transition-colors border border-slate-200">
+                      <Camera className="w-3.5 h-3.5 text-emerald-600" />
+                      <span>Upload New Photo</span>
+                      <input
+                        type="file"
+                        accept="image/*"
+                        onChange={handleEditStaffPhotoUpload}
+                        className="hidden"
+                      />
+                    </label>
+                    <input
+                      type="text"
+                      value={editStaffAvatar}
+                      onChange={(e) => setEditStaffAvatar(e.target.value)}
+                      placeholder="Or paste image URL"
+                      className="w-full p-1.5 bg-slate-50 border border-slate-200 rounded-lg text-[11px]"
+                    />
+                  </div>
+                </div>
+              </div>
             </div>
 
             <div className="flex gap-2 pt-2">
@@ -5551,10 +6096,11 @@ export const AdminView: React.FC = () => {
                       employeeId: editStaffId.trim(),
                       password: editStaffPassword.trim(),
                       phone: editStaffPhone.trim(),
+                      avatar: editStaffAvatar.trim() || staffToEdit.avatar,
                     });
                     addToast({
                       title: 'Staff Member Updated',
-                      message: `${editStaffName} credentials updated.`,
+                      message: `${editStaffName} credentials & photo updated.`,
                       type: 'success',
                     });
                     setStaffToEdit(null);
@@ -5917,45 +6463,171 @@ export const AdminView: React.FC = () => {
       )}
 
       {/* ================= MODAL: INSPECT ORDER DETAILS DRAWER ================= */}
-      {inspectOrder && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs animate-in fade-in">
-          <div className="bg-white rounded-3xl max-w-sm w-full p-6 shadow-2xl border border-slate-200 space-y-4">
-            <div className="flex items-center justify-between pb-2 border-b border-slate-100">
-              <div>
-                <h3 className="text-base font-bold text-slate-900">Order #{inspectOrder.orderNumber}</h3>
-                <p className="text-xs text-slate-500">{inspectOrder.tableName} • {formatTimeFromIso(inspectOrder.createdAt)}</p>
-              </div>
-              <Badge variant="warning">{inspectOrder.status}</Badge>
-            </div>
+      {inspectOrder && (() => {
+        const total = inspectOrder.items.reduce((s, i) => s + i.price * i.quantity, 0);
+        const associatedBill = bills.find((b) => (b.orderIds || []).includes(inspectOrder.id) || b.id === inspectOrder.billId);
+        const isPaid = associatedBill?.status === 'Paid';
 
-            <div className="space-y-2 text-xs divide-y divide-slate-100">
-              {inspectOrder.items.map((it, idx) => (
-                <div key={idx} className="pt-2 flex justify-between">
-                  <span>{it.quantity}x {it.name}</span>
-                  <span className="font-bold text-slate-900">{formatINR(it.price * it.quantity)}</span>
+        // Cooking duration calculation
+        let cookingTimeStr = 'In Queue';
+        if (inspectOrder.readyAt && inspectOrder.createdAt) {
+          const diff = Math.max(1, Math.round((new Date(inspectOrder.readyAt).getTime() - new Date(inspectOrder.createdAt).getTime()) / 60000));
+          cookingTimeStr = diff >= 60 ? `${Math.floor(diff/60)}h ${diff%60}m` : `${diff} mins`;
+        } else if (inspectOrder.status === 'Preparing' && inspectOrder.createdAt) {
+          const diff = Math.max(1, Math.round((Date.now() - new Date(inspectOrder.createdAt).getTime()) / 60000));
+          cookingTimeStr = `${diff} mins (Cooking)`;
+        } else if (inspectOrder.status === 'Ready' || inspectOrder.status === 'Delivered') {
+          const est = Math.min(25, Math.max(8, (inspectOrder.items || []).length * 4));
+          cookingTimeStr = `${est} mins`;
+        }
+
+        // Delivery duration calculation
+        let deliveryTimeStr = '-';
+        if (inspectOrder.deliveredAt && inspectOrder.readyAt) {
+          const diff = Math.max(1, Math.round((new Date(inspectOrder.deliveredAt).getTime() - new Date(inspectOrder.readyAt).getTime()) / 60000));
+          deliveryTimeStr = `${diff} mins`;
+        } else if (inspectOrder.status === 'Delivered') {
+          deliveryTimeStr = '3 mins';
+        } else if (inspectOrder.status === 'Ready') {
+          deliveryTimeStr = 'Ready for Pickup';
+        }
+
+        const handleSendWhatsApp = () => {
+          const phone = (inspectOrder.customerPhone || associatedBill?.customerPhone || '').replace(/\D/g, '');
+          const itemsText = inspectOrder.items.map((i) => `• ${i.quantity}x ${i.name} - Rs. ${i.price * i.quantity}`).join('%0A');
+          const msg = `*${encodeURIComponent(settings.restaurantName || 'Restaurant')} - Order %23${inspectOrder.orderNumber}*%0A` +
+            `*Table:* ${encodeURIComponent(inspectOrder.tableName)}%0A` +
+            `*Server:* ${encodeURIComponent(inspectOrder.createdBy || 'Server')}%0A` +
+            `*Date:* ${encodeURIComponent(formatDate(new Date(inspectOrder.createdAt)))} ${encodeURIComponent(formatTimeFromIso(inspectOrder.createdAt))}%0A%0A` +
+            `*Items:*%0A${itemsText}%0A%0A` +
+            `*Total Amount:* Rs. ${total}%0A` +
+            `*Status:* ${isPaid ? 'PAID' : inspectOrder.status}%0A%0A` +
+            `Thank you for dining with us!`;
+
+          const waUrl = phone ? `https://wa.me/${phone.length === 10 ? '91' + phone : phone}?text=${msg}` : `https://wa.me/?text=${msg}`;
+          window.open(waUrl, '_blank');
+        };
+
+        return (
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs animate-in fade-in">
+            <div className="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl border border-slate-200 space-y-4 max-h-[90vh] overflow-y-auto">
+              <div className="flex items-center justify-between pb-3 border-b border-slate-100">
+                <div>
+                  <div className="flex items-center gap-2">
+                    <h3 className="text-base font-black text-slate-900 font-mono">
+                      Order #{inspectOrder.orderNumber}
+                    </h3>
+                    {isPaid && (
+                      <span className="text-[10px] font-black px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-300">
+                        PAID BILL
+                      </span>
+                    )}
+                  </div>
+                  <p className="text-xs text-slate-500 font-semibold">
+                    {inspectOrder.tableName} • Placed {formatTimeFromIso(inspectOrder.createdAt)}
+                  </p>
                 </div>
-              ))}
-            </div>
-
-            {inspectOrder.instructions && (
-              <div className="bg-slate-50 p-3 rounded-xl text-xs text-slate-600 italic">
-                Note: {inspectOrder.instructions}
+                <button
+                  onClick={() => setInspectOrder(null)}
+                  className="p-1.5 text-slate-400 hover:text-slate-600 rounded-lg hover:bg-slate-100 cursor-pointer"
+                >
+                  <X className="w-5 h-5" />
+                </button>
               </div>
-            )}
 
-            <div className="flex justify-between items-center pt-2 border-t border-slate-100 text-sm font-bold">
-              <span>Total</span>
-              <span className="text-emerald-700">
-                {formatINR(inspectOrder.items.reduce((s, i) => s + i.price * i.quantity, 0))}
-              </span>
+              {/* Server & Customer Info Card */}
+              <div className="p-3.5 bg-slate-50 rounded-2xl border border-slate-200/80 space-y-2 text-xs">
+                <div className="flex items-center justify-between">
+                  <span className="text-slate-500 font-semibold">Server / Waiter:</span>
+                  <span className="font-bold text-slate-900">{inspectOrder.createdBy || 'Floor Staff'}</span>
+                </div>
+                <div className="flex items-center justify-between">
+                  <span className="text-slate-500 font-semibold">Customer:</span>
+                  <span className="font-bold text-slate-900">{inspectOrder.customerName || 'Walk-in Customer'}</span>
+                </div>
+                {inspectOrder.customerPhone && (
+                  <div className="flex items-center justify-between">
+                    <span className="text-slate-500 font-semibold">Customer Phone:</span>
+                    <span className="font-bold font-mono text-emerald-700">{inspectOrder.customerPhone}</span>
+                  </div>
+                )}
+                <div className="flex items-center justify-between pt-1 border-t border-slate-200/60">
+                  <span className="text-slate-500 font-semibold">Cooking Duration:</span>
+                  <span className="font-bold font-mono text-blue-700">{cookingTimeStr}</span>
+                </div>
+                <div className="flex items-center justify-between">
+                  <span className="text-slate-500 font-semibold">Delivery Time:</span>
+                  <span className="font-bold font-mono text-emerald-700">{deliveryTimeStr}</span>
+                </div>
+                {associatedBill && (
+                  <div className="flex items-center justify-between pt-1 border-t border-slate-200/60">
+                    <span className="text-slate-500 font-semibold">Bill Reference:</span>
+                    <span className="font-bold font-mono text-slate-900">
+                      {associatedBill.id.slice(-8).toUpperCase()} ({associatedBill.paymentMode || 'Counter'})
+                    </span>
+                  </div>
+                )}
+              </div>
+
+              {/* Items Summary */}
+              <div className="space-y-2">
+                <h4 className="text-xs font-bold text-slate-700 uppercase tracking-wider">Ordered Items</h4>
+                <div className="space-y-1.5 text-xs divide-y divide-slate-100 border border-slate-100 rounded-2xl p-3 bg-white">
+                  {inspectOrder.items.map((it, idx) => (
+                    <div key={idx} className="pt-2 first:pt-0 flex items-center justify-between">
+                      <div>
+                        <span className="font-bold text-slate-900">{it.quantity}x {it.name}</span>
+                        {it.variant && <span className="text-[10px] text-slate-400 block">{it.variant}</span>}
+                      </div>
+                      <span className="font-bold font-mono text-slate-900">{formatINR(it.price * it.quantity)}</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              {inspectOrder.instructions && (
+                <div className="bg-amber-50 border border-amber-200 p-3 rounded-xl text-xs text-amber-900">
+                  <strong className="block text-amber-800 mb-0.5">Special Instructions:</strong>
+                  {inspectOrder.instructions}
+                </div>
+              )}
+
+              {/* Total Summary */}
+              <div className="flex justify-between items-center pt-2 border-t border-slate-100 text-sm font-black">
+                <span className="text-slate-800">Order Total</span>
+                <span className="text-emerald-700 text-base font-mono">
+                  {formatINR(total)}
+                </span>
+              </div>
+
+              {/* Actions: Download Bill, WhatsApp, Close */}
+              <div className="grid grid-cols-2 gap-2 pt-2">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={handleSendWhatsApp}
+                  leftIcon={<MessageCircle className="w-4 h-4 text-emerald-600" />}
+                >
+                  Send WhatsApp
+                </Button>
+
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => handleDownloadSingleOrderBill(inspectOrder)}
+                  leftIcon={<Download className="w-4 h-4 text-emerald-600" />}
+                >
+                  Download Bill (PDF)
+                </Button>
+              </div>
+
+              <Button variant="primary" className="w-full" onClick={() => setInspectOrder(null)}>
+                Done &amp; Close
+              </Button>
             </div>
-
-            <Button variant="outline" className="w-full" onClick={() => setInspectOrder(null)}>
-              Close
-            </Button>
           </div>
-        </div>
-      )}
+        );
+      })()}
 
       {/* ================= MODAL: ADD MENU ITEM ================= */}
       {showAddMenuModal && (
@@ -6477,6 +7149,39 @@ export const AdminView: React.FC = () => {
                   className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs"
                 />
               </div>
+
+              {/* Photo of Staff - Upload or Preset */}
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  Staff Photo (Camera or Upload)
+                </label>
+                <div className="flex items-center gap-3">
+                  <img
+                    src={newStaffAvatar || 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=150&q=80'}
+                    alt="Staff preview"
+                    className="w-14 h-14 rounded-2xl object-cover border-2 border-emerald-500 shadow-2xs shrink-0"
+                  />
+                  <div className="flex-1 space-y-1.5">
+                    <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold cursor-pointer transition-colors border border-slate-200">
+                      <Camera className="w-3.5 h-3.5 text-emerald-600" />
+                      <span>Upload Photo</span>
+                      <input
+                        type="file"
+                        accept="image/*"
+                        onChange={handleNewStaffPhotoUpload}
+                        className="hidden"
+                      />
+                    </label>
+                    <input
+                      type="text"
+                      value={newStaffAvatar}
+                      onChange={(e) => setNewStaffAvatar(e.target.value)}
+                      placeholder="Or paste image URL"
+                      className="w-full p-1.5 bg-slate-50 border border-slate-200 rounded-lg text-[11px]"
+                    />
+                  </div>
+                </div>
+              </div>
             </div>
 
             <div className="flex gap-2 pt-2">
@@ -6495,7 +7200,7 @@ export const AdminView: React.FC = () => {
                       password: newStaffPassword.trim() || 'password123',
                       phone: newStaffPhone.trim() || '+91 98000 00000',
                       active: true,
-                      avatar: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=150&q=80',
+                      avatar: newStaffAvatar.trim() || 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=150&q=80',
                     });
                     addToast({
                       title: 'Staff Member Created',

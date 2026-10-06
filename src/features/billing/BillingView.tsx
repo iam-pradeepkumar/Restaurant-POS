@@ -30,6 +30,8 @@ import {
   AlertTriangle,
   Wallet,
   Smartphone,
+  LayoutGrid,
+  Receipt,
 } from 'lucide-react';
 import { Badge } from '../../components/common/Badge';
 import { BrandLogo } from '../../components/common/BrandLogo';
@@ -63,6 +65,7 @@ export const BillingView: React.FC = () => {
     return () => clearInterval(timer);
   }, []);
 
+  const [billingViewMode, setBillingViewMode] = useState<'desk' | 'grid'>('desk');
   const [activeTabTableId, setActiveTabTableId] = useState<string>(
     selectedTableId || 'table-1'
   );
@@ -905,6 +908,34 @@ export const BillingView: React.FC = () => {
 
         {/* Header Right Actions */}
         <div className="flex items-center gap-2 sm:gap-3">
+          {/* Table View Toggle: Billing Desk vs Floor Map Grid */}
+          <div className="flex items-center bg-emerald-950/60 p-1 rounded-xl border border-emerald-800/80">
+            <button
+              onClick={() => setBillingViewMode('desk')}
+              title="Split View with Table List and Active Bill Desk"
+              className={`px-2.5 py-1 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer ${
+                billingViewMode === 'desk'
+                  ? 'bg-emerald-600 text-white shadow-xs'
+                  : 'text-emerald-300 hover:text-white'
+              }`}
+            >
+              <Receipt className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">Billing Desk</span>
+            </button>
+            <button
+              onClick={() => setBillingViewMode('grid')}
+              title="Full Floor Table Map Grid View"
+              className={`px-2.5 py-1 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer ${
+                billingViewMode === 'grid'
+                  ? 'bg-emerald-600 text-white shadow-xs'
+                  : 'text-emerald-300 hover:text-white'
+              }`}
+            >
+              <LayoutGrid className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">Table Map Grid</span>
+            </button>
+          </div>
+
           {/* Live Multi-Device Sync Indicator */}
           <button
             onClick={() => {
@@ -966,7 +997,175 @@ export const BillingView: React.FC = () => {
         </div>
       </header>
 
-      {/* Main Split POS Billing Workspace */}
+      {/* Main Split POS Billing Workspace or Full Table Map Grid */}
+      {billingViewMode === 'grid' ? (
+        <div className="flex-1 p-4 sm:p-6 overflow-y-auto bg-[#F3FAF6] flex flex-col space-y-4">
+          {/* Top Filter and KPI Header */}
+          <div className="bg-white p-4 rounded-2xl border border-slate-200/90 shadow-xs flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
+            <div className="flex items-center gap-2">
+              <span className="text-xs font-bold text-slate-700">Filter Tables:</span>
+              <div className="flex items-center gap-1 bg-slate-100 p-1 rounded-xl text-xs font-bold">
+                <button
+                  onClick={() => setTableFilter('all')}
+                  className={`px-3 py-1 rounded-lg cursor-pointer ${
+                    tableFilter === 'all' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600'
+                  }`}
+                >
+                  All ({tables.length})
+                </button>
+                <button
+                  onClick={() => setTableFilter('active')}
+                  className={`px-3 py-1 rounded-lg cursor-pointer flex items-center gap-1.5 ${
+                    tableFilter === 'active' ? 'bg-emerald-600 text-white shadow-xs' : 'text-slate-600'
+                  }`}
+                >
+                  <span className="w-2 h-2 rounded-full bg-emerald-400" />
+                  Active ({tables.filter((t) => t.status === 'Active').length})
+                </button>
+                <button
+                  onClick={() => setTableFilter('pending')}
+                  className={`px-3 py-1 rounded-lg cursor-pointer flex items-center gap-1.5 ${
+                    tableFilter === 'pending' ? 'bg-amber-600 text-white shadow-xs' : 'text-slate-600'
+                  }`}
+                >
+                  <span className="w-2 h-2 rounded-full bg-amber-400" />
+                  Bill Due ({tables.filter((t) => t.status === 'Pending').length})
+                </button>
+                <button
+                  onClick={() => setTableFilter('empty')}
+                  className={`px-3 py-1 rounded-lg cursor-pointer ${
+                    tableFilter === 'empty' ? 'bg-slate-800 text-white shadow-xs' : 'text-slate-600'
+                  }`}
+                >
+                  Empty ({tables.filter((t) => t.status === 'Empty').length})
+                </button>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-3">
+              <button
+                onClick={() => setShowDirectBillModal(true)}
+                className="px-3.5 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold rounded-xl shadow-xs flex items-center gap-1.5 transition-all cursor-pointer"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>+ Direct Counter Bill</span>
+              </button>
+            </div>
+          </div>
+
+          {/* Table Cards Grid */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-4">
+            {filteredTables.map((table) => {
+              const statusInfo = getTableLiveKitchenStatus(table);
+              const isEmpty = table.status === 'Empty';
+              const isPending = table.status === 'Pending';
+              const isActive = table.status === 'Active';
+
+              let tableLiveTotal = 0;
+              let tablePartiesCount = 0;
+
+              if (!isEmpty) {
+                const openBills = bills.filter((b) => b.tableId === table.id && b.status === 'Open');
+                const openOrderIds = new Set(openBills.flatMap((b) => b.orderIds || []));
+                const tOrders = orders.filter(
+                  (o) =>
+                    (openOrderIds.has(o.id) || openBills.some((b) => b.id === o.billId)) &&
+                    (!o.billId || bills.find((b) => b.id === o.billId)?.status === 'Open') &&
+                    o.status !== 'Cancelled'
+                );
+                const sub = tOrders.reduce(
+                  (sum, o) =>
+                    sum + (o.items || []).reduce((s, it) => s + (Number(it.price) || 0) * (Number(it.quantity) || 1), 0),
+                  0
+                );
+                const openRecorded = openBills.reduce((sum, b) => sum + (Number(b.total) || 0), 0);
+                tableLiveTotal = sub > 0 ? sub + Math.round((sub * effectiveGstPercent) / 100) : openRecorded;
+                tablePartiesCount = table.parties ? table.parties.length : 0;
+              }
+
+              const tableMax = table.maxCapacity || table.capacity || 4;
+              const tableSeated = (table.parties && table.parties.length > 0)
+                ? table.parties.reduce((sum, p) => sum + (Number(p.guests) || 0), 0)
+                : (table.currentGuests || 0);
+
+              return (
+                <div
+                  key={table.id}
+                  onClick={() => {
+                    setActiveTabTableId(table.id);
+                    setBillingViewMode('desk');
+                  }}
+                  className={`p-4 rounded-3xl border transition-all cursor-pointer flex flex-col justify-between hover:shadow-md ${
+                    isPending
+                      ? 'bg-amber-50/90 border-amber-400 ring-2 ring-amber-300 shadow-xs'
+                      : isActive
+                      ? 'bg-white border-emerald-300 ring-1 ring-emerald-200 shadow-xs'
+                      : 'bg-white/80 border-slate-200 opacity-80 hover:opacity-100'
+                  }`}
+                >
+                  <div>
+                    {/* Top Table Badge & Status */}
+                    <div className="flex items-center justify-between gap-2 mb-2">
+                      <div className="flex items-center gap-2">
+                        <div className="w-8 h-8 rounded-xl bg-slate-900 text-white flex items-center justify-center text-xs font-black">
+                          {table.number}
+                        </div>
+                        <div>
+                          <h4 className="font-bold text-slate-900 text-sm leading-none">{table.name}</h4>
+                          <span className="text-[10px] text-slate-400 font-medium">{table.section || 'Main Hall'}</span>
+                        </div>
+                      </div>
+                      <Badge
+                        variant={isActive ? 'active' : isPending ? 'pending' : 'empty'}
+                        size="sm"
+                        dot
+                      >
+                        {isPending ? 'Bill Due' : table.status}
+                      </Badge>
+                    </div>
+
+                    {/* Kitchen Stage Progress */}
+                    <div className="my-2">
+                      <div className={`px-2.5 py-1 rounded-xl border flex items-center gap-1.5 text-[11px] font-bold ${statusInfo.color}`}>
+                        <span className={`w-2 h-2 rounded-full ${statusInfo.dotColor} shrink-0`} />
+                        <span className="truncate">{statusInfo.label}</span>
+                      </div>
+                    </div>
+
+                    {/* Guests & Customer Info */}
+                    <div className="flex items-center justify-between text-xs text-slate-500 py-1">
+                      <span>{tableSeated} / {tableMax} Seats</span>
+                      <span>{tablePartiesCount > 1 ? `${tablePartiesCount} Bills` : (table.customerName || 'Dine-in')}</span>
+                    </div>
+                  </div>
+
+                  {/* Running Bill Total & Settle Action */}
+                  <div className="pt-3 border-t border-slate-100 mt-3 flex items-center justify-between">
+                    <div>
+                      <span className="text-[10px] text-slate-400 font-medium block">Running Total</span>
+                      <span className={`text-base font-black ${tableLiveTotal > 0 ? 'text-emerald-700' : 'text-slate-400'}`}>
+                        {tableLiveTotal > 0 ? formatINR(tableLiveTotal) : '₹ 0'}
+                      </span>
+                    </div>
+
+                    <button
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setActiveTabTableId(table.id);
+                        setBillingViewMode('desk');
+                      }}
+                      className="px-3 py-1.5 rounded-xl bg-slate-900 hover:bg-emerald-600 text-white font-bold text-xs shadow-xs transition-colors cursor-pointer"
+                    >
+                      {isPending ? 'Settle Now' : 'Open Bill'}
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      ) : (
+      /* Main Split POS Billing Workspace */
       <div className="flex-1 flex flex-col md:flex-row overflow-hidden">
         {/* Left Sidebar Table List (Shows live kitchen status & table status) */}
         <div className="w-full md:w-84 lg:w-92 bg-white border-r border-slate-200/90 flex flex-col shrink-0">
@@ -1479,6 +1678,7 @@ export const BillingView: React.FC = () => {
           )}
         </div>
       </div>
+      )}
 
       {/* ================= HIDDEN PRINTABLE THERMAL RECEIPT (80MM / 58MM STANDARD) ================= */}
       <div id="printable-receipt" className="hidden print:block font-mono text-xs leading-relaxed text-slate-900">

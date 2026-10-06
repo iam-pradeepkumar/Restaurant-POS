@@ -180,6 +180,11 @@ setInterval(() => {
   }
 }, 5000);
 
+// Health check endpoints for deployment probes
+app.get(['/api/health', '/healthz'], (_req: Request, res: Response) => {
+  res.status(200).json({ status: 'ok', uptime: process.uptime() });
+});
+
 // 2. Full state retrieval endpoint
 app.get('/api/sync', (_req: Request, res: Response) => {
   res.setHeader('Content-Type', 'application/json');
@@ -189,26 +194,6 @@ app.get('/api/sync', (_req: Request, res: Response) => {
     ...serverState,
   });
 });
-
-// AI Studio multi-instance peer synchronization (bridges ais-dev and ais-pre instances)
-const PEER_ENDPOINTS = [
-  'https://ais-dev-rwzkoiryptevhoowojcuc4-723218485407.asia-southeast1.run.app',
-  'https://ais-pre-rwzkoiryptevhoowojcuc4-723218485407.asia-southeast1.run.app',
-];
-
-function relayToPeers(payload: any) {
-  if (payload._isRelay) return;
-  const relayBody = JSON.stringify({ ...payload, _isRelay: true });
-  for (const peer of PEER_ENDPOINTS) {
-    try {
-      fetch(`${peer}/api/sync`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: relayBody,
-      }).catch(() => {});
-    } catch {}
-  }
-}
 
 // 3. Multi-device broadcast mutation endpoint
 app.post('/api/sync', (req: Request, res: Response) => {
@@ -252,11 +237,6 @@ app.post('/api/sync', (req: Request, res: Response) => {
       ...serverState,
       extraEvent: updates.extraEvent,
     });
-
-    // Relay to peer instances if not already a relay
-    if (!updates._isRelay) {
-      relayToPeers(updates);
-    }
   }
 
   res.setHeader('Content-Type', 'application/json');
@@ -268,8 +248,7 @@ app.post('/api/sync', (req: Request, res: Response) => {
 });
 
 // 4. Reset orders endpoint for a pristine clean test slate
-app.post('/api/reset-orders', (req: Request, res: Response) => {
-  const isRelay = req.headers['x-relay'] === 'true';
+app.post('/api/reset-orders', (_req: Request, res: Response) => {
   serverState.orders = [];
   serverState.bills = [];
   serverState.payments = [];
@@ -292,17 +271,6 @@ app.post('/api/reset-orders', (req: Request, res: Response) => {
     type: 'SYNC_UPDATE',
     ...serverState,
   });
-
-  if (!isRelay) {
-    for (const peer of PEER_ENDPOINTS) {
-      try {
-        fetch(`${peer}/api/reset-orders`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json', 'X-Relay': 'true' },
-        }).catch(() => {});
-      } catch {}
-    }
-  }
 
   res.setHeader('Content-Type', 'application/json');
   res.json({

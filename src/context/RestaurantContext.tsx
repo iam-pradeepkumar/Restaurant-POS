@@ -1263,14 +1263,22 @@ export const RestaurantProvider: React.FC<{ children: React.ReactNode }> = ({ ch
           });
           return null;
         }
-        setCurrentUser(found);
+        const nowIso = new Date().toISOString();
+        const updatedFound = { ...found, lastLoginAt: nowIso };
+        setCurrentUser(updatedFound);
+        setStaff((prev) => {
+          const nextStaff = prev.map((s) => (s.id === found.id ? { ...s, lastLoginAt: nowIso } : s));
+          broadcastSync({ staff: nextStaff });
+          saveDocument('staff', found.id, { ...found, lastLoginAt: nowIso });
+          return nextStaff;
+        });
         refreshServerSync();
         const newAct: ActivityLog = {
           id: `act-${Date.now()}`,
           type: 'staff_login',
           title: 'Staff login',
           description: `${found.name} (${found.role.toUpperCase()})`,
-          timestamp: new Date().toISOString(),
+          timestamp: nowIso,
           iconType: 'staff',
         };
         const nextActs = [newAct, ...activities];
@@ -1282,7 +1290,7 @@ export const RestaurantProvider: React.FC<{ children: React.ReactNode }> = ({ ch
           message: `Logged in as ${found.role.toUpperCase()}`,
           type: 'success',
         });
-        return found;
+        return updatedFound;
       }
       return null;
     },
@@ -1290,13 +1298,23 @@ export const RestaurantProvider: React.FC<{ children: React.ReactNode }> = ({ ch
   );
 
   const logout = useCallback(() => {
+    if (currentUser) {
+      const nowIso = new Date().toISOString();
+      const leavingUserId = currentUser.id;
+      setStaff((prev) => {
+        const nextStaff = prev.map((s) => (s.id === leavingUserId ? { ...s, lastLogoutAt: nowIso } : s));
+        broadcastSync({ staff: nextStaff });
+        saveDocument('staff', leavingUserId, { ...currentUser, lastLogoutAt: nowIso });
+        return nextStaff;
+      });
+    }
     setCurrentUser(null);
     addToast({
       title: 'Logged Out',
       message: 'You have been logged out successfully.',
       type: 'info',
     });
-  }, [setCurrentUser, addToast]);
+  }, [currentUser, setCurrentUser, addToast, broadcastSync]);
 
   const switchRole = useCallback(
     (role: UserRole) => {
