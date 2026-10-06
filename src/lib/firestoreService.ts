@@ -2,6 +2,7 @@ import {
   collection,
   doc,
   setDoc,
+  getDocs,
   deleteDoc as fsDeleteDoc,
   onSnapshot,
   writeBatch,
@@ -169,5 +170,44 @@ export async function batchDeleteDocuments(collectionName: string, docIds: strin
     await batch.commit();
   } catch (err) {
     console.warn(`[Firestore] Batch delete failed for "${collectionName}":`, err);
+  }
+}
+
+/**
+ * Permanently delete all documents from a Firestore collection
+ */
+export async function clearCollection(collectionName: string): Promise<void> {
+  try {
+    const colRef = collection(db, collectionName);
+    const snapshot = await getDocs(colRef);
+    if (snapshot.empty) return;
+    const batch = writeBatch(db);
+    snapshot.forEach((d) => {
+      batch.delete(d.ref);
+    });
+    await batch.commit();
+  } catch (err) {
+    console.warn(`[Firestore] Error clearing collection "${collectionName}":`, err);
+  }
+}
+
+/**
+ * Wipe all data collections permanently from Firestore
+ */
+export async function wipeAllFirestoreCollections(): Promise<void> {
+  const collectionsToWipe = [
+    'orders',
+    'bills',
+    'payments',
+    'menu',
+    'stock',
+    'expenses',
+    'cancellations',
+    'consumptions',
+    'activities',
+    'restockRecords',
+  ];
+  for (const col of collectionsToWipe) {
+    await clearCollection(col);
   }
 }

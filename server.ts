@@ -73,8 +73,8 @@ function getFreshInitialState(): ServerState {
       parties: [],
     })),
     payments: [],
-    stock: STARTER_STOCK_ITEMS,
-    menu: STARTER_MENU_ITEMS,
+    stock: [],
+    menu: [],
     staff: INITIAL_STAFF,
     settings: INITIAL_SETTINGS,
     expenses: [],
@@ -98,8 +98,8 @@ function loadServerState(): ServerState {
           bills: Array.isArray(parsed.bills) ? parsed.bills : [],
           tables: Array.isArray(parsed.tables) && parsed.tables.length > 0 ? parsed.tables : INITIAL_TABLES,
           payments: Array.isArray(parsed.payments) ? parsed.payments : [],
-          stock: Array.isArray(parsed.stock) && parsed.stock.length > 0 ? parsed.stock : STARTER_STOCK_ITEMS,
-          menu: Array.isArray(parsed.menu) && parsed.menu.length > 0 ? parsed.menu : STARTER_MENU_ITEMS,
+          stock: Array.isArray(parsed.stock) ? parsed.stock : [],
+          menu: Array.isArray(parsed.menu) ? parsed.menu : [],
           staff: Array.isArray(parsed.staff) && parsed.staff.length > 0 ? parsed.staff : INITIAL_STAFF,
           settings: parsed.settings || INITIAL_SETTINGS,
           expenses: Array.isArray(parsed.expenses) ? parsed.expenses : [],
@@ -248,7 +248,8 @@ app.post('/api/sync', (req: Request, res: Response) => {
 });
 
 // 4. Reset orders endpoint for a pristine clean test slate
-app.post('/api/reset-orders', (_req: Request, res: Response) => {
+app.post('/api/reset-orders', (req: Request, res: Response) => {
+  const wipeAll = req.query.all === 'true' || req.body?.wipeAll === true;
   serverState.orders = [];
   serverState.bills = [];
   serverState.payments = [];
@@ -256,6 +257,10 @@ app.post('/api/reset-orders', (_req: Request, res: Response) => {
   serverState.consumptions = [];
   serverState.expenses = [];
   serverState.activities = [];
+  if (wipeAll) {
+    serverState.menu = [];
+    serverState.stock = [];
+  }
   serverState.tables = INITIAL_TABLES.map((t) => ({
     ...t,
     status: 'Empty',
@@ -275,10 +280,52 @@ app.post('/api/reset-orders', (_req: Request, res: Response) => {
   res.setHeader('Content-Type', 'application/json');
   res.json({
     success: true,
-    message: 'All orders, bills, and test data reset successfully.',
+    message: 'All orders, bills, and data reset successfully.',
     version: serverState.version,
     timestamp: serverState.timestamp,
     tables: serverState.tables,
+    menu: serverState.menu,
+    stock: serverState.stock,
+  });
+});
+
+app.post('/api/reset-all', (req: Request, res: Response) => {
+  serverState.orders = [];
+  serverState.bills = [];
+  serverState.payments = [];
+  serverState.cancellations = [];
+  serverState.consumptions = [];
+  serverState.expenses = [];
+  serverState.activities = [];
+  serverState.menu = [];
+  serverState.stock = [];
+  serverState.staff = INITIAL_STAFF;
+  serverState.tables = INITIAL_TABLES.map((t) => ({
+    ...t,
+    status: 'Empty',
+    currentGuests: 0,
+    currentBillId: undefined,
+    parties: [],
+  }));
+  serverState.version = (serverState.version || 1) + 1;
+  serverState.timestamp = new Date().toISOString();
+  persistServerState();
+
+  broadcastToClients({
+    type: 'SYNC_UPDATE',
+    ...serverState,
+  });
+
+  res.setHeader('Content-Type', 'application/json');
+  res.json({
+    success: true,
+    message: 'All orders, bills, menu, and stock reset successfully.',
+    version: serverState.version,
+    timestamp: serverState.timestamp,
+    tables: serverState.tables,
+    menu: serverState.menu,
+    stock: serverState.stock,
+    staff: serverState.staff,
   });
 });
 

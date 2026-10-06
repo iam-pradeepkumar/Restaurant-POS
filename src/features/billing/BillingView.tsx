@@ -230,6 +230,11 @@ export const BillingView: React.FC = () => {
     }
   }, [activeTabTableId, activePartyId, detectedCustomerPhone, detectedCustomerName]);
 
+  const [cashierOverrideUnlock, setCashierOverrideUnlock] = useState(false);
+  useEffect(() => {
+    setCashierOverrideUnlock(false);
+  }, [activeTabTableId, activePartyId]);
+
   // Retrieve ONLY orders belonging to the CURRENT OPEN BILL and active party
   const tableOrders = isCurrentTableEmpty
     ? []
@@ -1485,6 +1490,40 @@ export const BillingView: React.FC = () => {
                 </div>
               </div>
 
+              {/* Status Banner: Food in Kitchen vs Bill Sent by Waiter */}
+              {currentTable && currentTable.status === 'Active' && !cashierOverrideUnlock && tableOrders.length > 0 && (
+                <div className="p-3.5 rounded-2xl bg-amber-50 border border-amber-300 text-amber-900 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 shadow-2xs">
+                  <div className="flex items-center gap-2.5">
+                    <Clock className="w-5 h-5 text-amber-600 shrink-0" />
+                    <div>
+                      <h4 className="text-xs font-bold text-amber-950">Food in Kitchen / Table Dining</h4>
+                      <p className="text-[11px] text-amber-800">
+                        Dishes are currently being prepared or served. Billing unlocks once waiter delivers items and clicks <strong>&ldquo;Send Bill to Cashier&rdquo;</strong>.
+                      </p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setCashierOverrideUnlock(true)}
+                    className="px-3 py-1.5 rounded-xl bg-white hover:bg-amber-100 text-amber-900 border border-amber-300 text-xs font-bold shrink-0 cursor-pointer shadow-2xs transition-colors"
+                  >
+                    Unlock &amp; Settle Now
+                  </button>
+                </div>
+              )}
+
+              {currentTable && currentTable.status === 'Pending' && tableOrders.length > 0 && (
+                <div className="p-3 rounded-2xl bg-emerald-50 border border-emerald-300 text-emerald-900 flex items-center gap-2.5 shadow-2xs">
+                  <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0" />
+                  <div>
+                    <h4 className="text-xs font-bold text-emerald-950">🔔 Bill Ready for Settlement (Sent by Waiter)</h4>
+                    <p className="text-[11px] text-emerald-800">
+                      All food items delivered. Waiter has sent the bill to the counter for settlement.
+                    </p>
+                  </div>
+                </div>
+              )}
+
               {/* Order Items Table */}
               <div className="bg-white rounded-3xl border border-slate-200/90 shadow-xs overflow-hidden">
                 <div className="p-4 border-b border-slate-100 flex items-center justify-between">
@@ -1624,55 +1663,74 @@ export const BillingView: React.FC = () => {
                 </div>
 
                 {/* 3 Settlement Buttons (Cash, UPI, Cash & UPI) + Direct Thermal Print Button */}
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-                  {/* Button 1: Cash */}
-                  <button
-                    type="button"
-                    disabled={computedTotal <= 0}
-                    onClick={() => setShowCashModal(true)}
-                    className="py-3 px-3 rounded-2xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white font-bold text-xs flex items-center justify-center gap-2 shadow-sm transition-all active:scale-98 cursor-pointer"
-                  >
-                    <Banknote className="w-4 h-4" />
-                    <span>Pay Cash</span>
-                  </button>
+                {(() => {
+                  const isTableBillingLocked = Boolean(
+                    currentTable && currentTable.status === 'Active' && !cashierOverrideUnlock && tableOrders.length > 0
+                  );
 
-                  {/* Button 2: UPI */}
-                  <button
-                    type="button"
-                    disabled={computedTotal <= 0}
-                    onClick={() => {
-                      setUpiReceived(computedTotal);
-                      setUpiTxnRef('');
-                      setShowUpiModal(true);
-                    }}
-                    className="py-3 px-3 rounded-2xl bg-blue-600 hover:bg-blue-500 disabled:opacity-50 text-white font-bold text-xs flex items-center justify-center gap-2 shadow-sm transition-all active:scale-98 cursor-pointer"
-                  >
-                    <Smartphone className="w-4 h-4" />
-                    <span>Pay UPI</span>
-                  </button>
+                  return (
+                    <div className="space-y-2">
+                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                        {/* Button 1: Cash */}
+                        <button
+                          type="button"
+                          disabled={computedTotal <= 0 || isTableBillingLocked}
+                          onClick={() => setShowCashModal(true)}
+                          className="py-3 px-3 rounded-2xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 disabled:cursor-not-allowed text-white font-bold text-xs flex items-center justify-center gap-2 shadow-sm transition-all active:scale-98 cursor-pointer"
+                        >
+                          <Banknote className="w-4 h-4" />
+                          <span>Pay Cash</span>
+                        </button>
 
-                  {/* Button 3: Cash & UPI (Split) */}
-                  <button
-                    type="button"
-                    disabled={computedTotal <= 0}
-                    onClick={() => setShowSplitModal(true)}
-                    className="py-3 px-3 rounded-2xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-white font-bold text-xs flex items-center justify-center gap-2 shadow-sm transition-all active:scale-98 cursor-pointer"
-                  >
-                    <Split className="w-4 h-4" />
-                    <span>Cash &amp; UPI</span>
-                  </button>
+                        {/* Button 2: UPI */}
+                        <button
+                          type="button"
+                          disabled={computedTotal <= 0 || isTableBillingLocked}
+                          onClick={() => {
+                            setUpiReceived(computedTotal);
+                            setUpiTxnRef('');
+                            setShowUpiModal(true);
+                          }}
+                          className="py-3 px-3 rounded-2xl bg-blue-600 hover:bg-blue-500 disabled:opacity-40 disabled:cursor-not-allowed text-white font-bold text-xs flex items-center justify-center gap-2 shadow-sm transition-all active:scale-98 cursor-pointer"
+                        >
+                          <Smartphone className="w-4 h-4" />
+                          <span>Pay UPI</span>
+                        </button>
 
-                  {/* Button 4: Direct Thermal Print */}
-                  <button
-                    type="button"
-                    onClick={handlePrintBill}
-                    className="py-3 px-3 rounded-2xl bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs flex items-center justify-center gap-2 border border-slate-800 transition-all active:scale-98 cursor-pointer"
-                    title="Direct Print Bill (Ctrl+P)"
-                  >
-                    <Printer className="w-4 h-4 text-emerald-400" />
-                    <span>Print Bill</span>
-                  </button>
-                </div>
+                        {/* Button 3: Cash & UPI (Split) */}
+                        <button
+                          type="button"
+                          disabled={computedTotal <= 0 || isTableBillingLocked}
+                          onClick={() => setShowSplitModal(true)}
+                          className="py-3 px-3 rounded-2xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-40 disabled:cursor-not-allowed text-white font-bold text-xs flex items-center justify-center gap-2 shadow-sm transition-all active:scale-98 cursor-pointer"
+                        >
+                          <Split className="w-4 h-4" />
+                          <span>Cash &amp; UPI</span>
+                        </button>
+
+                        {/* Button 4: Direct Thermal Print */}
+                        <button
+                          type="button"
+                          onClick={handlePrintBill}
+                          className="py-3 px-3 rounded-2xl bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs flex items-center justify-center gap-2 border border-slate-800 transition-all active:scale-98 cursor-pointer"
+                          title="Direct Print Bill (Ctrl+P)"
+                        >
+                          <Printer className="w-4 h-4 text-emerald-400" />
+                          <span>Print Bill</span>
+                        </button>
+                      </div>
+
+                      {isTableBillingLocked && (
+                        <div className="pt-1.5 text-center">
+                          <p className="text-xs font-semibold text-amber-700 flex items-center justify-center gap-1.5">
+                            <Clock className="w-3.5 h-3.5" />
+                            <span>Table is dining. Cashier payment unlocks after waiter delivers dishes and sends bill.</span>
+                          </p>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })()}
               </div>
             </div>
           )}

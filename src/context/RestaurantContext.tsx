@@ -44,6 +44,7 @@ import {
   deleteDocument,
   batchSaveDocuments,
   batchDeleteDocuments,
+  wipeAllFirestoreCollections,
 } from '../lib/firestoreService';
 
 export interface ToastMessage {
@@ -181,6 +182,7 @@ interface RestaurantContextType {
   // Settings & Reset
   updateSettings: (updates: Partial<RestaurantSettings>) => void;
   resetDemoData: () => void;
+  wipeAllSystemData: () => Promise<void>;
   refreshServerSync: () => Promise<void>;
 
   // Notifications
@@ -212,9 +214,9 @@ const STORAGE_KEYS = {
 const RestaurantContext = createContext<RestaurantContextType | undefined>(undefined);
 
 export const RestaurantProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  // One-time fresh test environment preparation: clear any lingering test orders so user has a clean slate
+  // One-time fresh test environment preparation: clear any lingering test orders, menu, stock so user has a clean slate
   if (typeof window !== 'undefined') {
-    const FRESH_TEST_KEY = 'vaa_nanba_fresh_ready_v15';
+    const FRESH_TEST_KEY = 'vaa_nanba_fresh_clean_v50';
     if (!localStorage.getItem(FRESH_TEST_KEY)) {
       localStorage.setItem(FRESH_TEST_KEY, 'ready');
       localStorage.removeItem(STORAGE_KEYS.ORDERS);
@@ -223,12 +225,30 @@ export const RestaurantProvider: React.FC<{ children: React.ReactNode }> = ({ ch
       localStorage.removeItem(STORAGE_KEYS.CANCELLATIONS);
       localStorage.removeItem(STORAGE_KEYS.CONSUMPTIONS);
       localStorage.removeItem(STORAGE_KEYS.EXPENSES);
+      localStorage.removeItem(STORAGE_KEYS.RESTOCK);
+      localStorage.removeItem(STORAGE_KEYS.ACTIVITIES);
       localStorage.removeItem(STORAGE_KEYS.CARTS);
       localStorage.removeItem(STORAGE_KEYS.CART_INSTRUCTIONS);
+      localStorage.removeItem(STORAGE_KEYS.MENU);
+      localStorage.removeItem(STORAGE_KEYS.STOCK);
       localStorage.setItem(STORAGE_KEYS.TABLES, JSON.stringify(INITIAL_TABLES));
-      localStorage.setItem(STORAGE_KEYS.MENU, JSON.stringify(INITIAL_MENU));
-      localStorage.setItem(STORAGE_KEYS.STOCK, JSON.stringify(INITIAL_STOCK));
+      localStorage.setItem(STORAGE_KEYS.MENU, JSON.stringify([]));
+      localStorage.setItem(STORAGE_KEYS.STOCK, JSON.stringify([]));
       localStorage.setItem(STORAGE_KEYS.STAFF, JSON.stringify(INITIAL_STAFF));
+
+      // Asynchronously purge remote Firestore collections to delete any old documents
+      try {
+        wipeAllFirestoreCollections().then(() => {
+          batchSaveDocuments('tables', INITIAL_TABLES);
+          batchSaveDocuments('staff', INITIAL_STAFF);
+          saveDocument('settings', 'main', INITIAL_SETTINGS as unknown as Record<string, unknown>);
+        }).catch(() => {});
+      } catch {}
+
+      // Reset server store
+      try {
+        fetch('/api/reset-all', { method: 'POST' }).catch(() => {});
+      } catch {}
     }
   }
 
@@ -3759,6 +3779,67 @@ export const RestaurantProvider: React.FC<{ children: React.ReactNode }> = ({ ch
     });
   }, [orders, bills, payments, expenses, restockRecords, stock, menu, broadcastSync, addToast]);
 
+  const wipeAllSystemData = useCallback(async () => {
+    // 1. Permanently wipe all collections from remote Firestore
+    try {
+      await wipeAllFirestoreCollections();
+      await batchSaveDocuments('tables', INITIAL_TABLES);
+      await batchSaveDocuments('staff', INITIAL_STAFF);
+      await saveDocument('settings', 'main', INITIAL_SETTINGS as unknown as Record<string, unknown>);
+    } catch (err) {
+      console.warn('[Firestore] Wipe error:', err);
+    }
+
+    // 2. Reset server store
+    try {
+      await fetch('/api/reset-orders', { method: 'POST' });
+    } catch {}
+
+    // 3. Clear local react state
+    setOrders([]);
+    setBills([]);
+    setPayments([]);
+    setCancellations([]);
+    setConsumptions([]);
+    setExpenses([]);
+    setRestockRecords([]);
+    setStock([]);
+    setMenu([]);
+    setStaff(INITIAL_STAFF);
+    setTables(INITIAL_TABLES);
+    setActivities([]);
+    setCarts({});
+    setCartInstructions({});
+
+    // 4. Clear all local storage keys
+    Object.values(STORAGE_KEYS).forEach((k) => {
+      localStorage.removeItem(k);
+    });
+
+    localStorage.setItem(STORAGE_KEYS.TABLES, JSON.stringify(INITIAL_TABLES));
+    localStorage.setItem(STORAGE_KEYS.MENU, JSON.stringify([]));
+    localStorage.setItem(STORAGE_KEYS.STOCK, JSON.stringify([]));
+    localStorage.setItem(STORAGE_KEYS.STAFF, JSON.stringify(INITIAL_STAFF));
+
+    broadcastSync({
+      orders: [],
+      bills: [],
+      payments: [],
+      expenses: [],
+      restockRecords: [],
+      stock: [],
+      menu: [],
+      staff: INITIAL_STAFF,
+      tables: INITIAL_TABLES,
+    });
+
+    addToast({
+      title: 'POS Completely Wiped',
+      message: 'All orders, menu dishes, stock ingredients, and logs have been permanently deleted. Ready for clean setup.',
+      type: 'success',
+    });
+  }, [broadcastSync, addToast]);
+
   return (
     <RestaurantContext.Provider
       value={{
@@ -3831,6 +3912,7 @@ export const RestaurantProvider: React.FC<{ children: React.ReactNode }> = ({ ch
         deauthorizeAllStaff,
         updateSettings,
         resetDemoData,
+        wipeAllSystemData,
         refreshServerSync,
         toasts,
         addToast,
