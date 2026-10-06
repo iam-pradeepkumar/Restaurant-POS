@@ -335,15 +335,34 @@ export const WaiterView: React.FC = () => {
     return matchesCategory && matchesSearch;
   });
 
-  // Calculate live dynamic total of this table
-  const totalTableOrders = orders.filter((o) => o.tableId === activeTable?.id);
+  // Calculate live dynamic total of this table (only active, unpaid orders for current seating session)
+  const openTableBills = bills.filter((b) => b.tableId === activeTable?.id && b.status === 'Open');
+  const openTableOrderIds = new Set(openTableBills.flatMap((b) => b.orderIds || []));
+  const totalTableOrders = !activeTable || activeTable.status === 'Empty'
+    ? []
+    : orders.filter((o) => {
+        if (o.tableId !== activeTable.id) return false;
+        if (o.status === 'Cancelled') return false;
+        if (openTableOrderIds.has(o.id)) return true;
+        if (openTableBills.some((b) => b.id === o.billId)) return true;
+        if (!o.billId && o.status !== 'Delivered') return true;
+        if (activeTable.parties && activeTable.parties.some((p) => p.id === o.partyId)) {
+          return !o.billId || bills.find((b) => b.id === o.billId)?.status === 'Open';
+        }
+        return false;
+      });
+
   const totalTableSubtotal = totalTableOrders.reduce(
     (sum, o) =>
       sum + (o.items || []).reduce((s, it) => s + (Number(it.price) || 0) * (Number(it.quantity) || 1), 0),
     0
   );
-  const totalTableTax = Math.round((totalTableSubtotal * 5) / 100);
-  const totalTableAmount = totalTableSubtotal > 0 ? totalTableSubtotal + totalTableTax : (activeBill?.total || 0);
+  const totalTableTax = Math.round((totalTableSubtotal * (Number(settings.gstPercent) || 5)) / 100);
+  const totalTableAmount = !activeTable || activeTable.status === 'Empty'
+    ? 0
+    : totalTableSubtotal > 0
+    ? totalTableSubtotal + totalTableTax
+    : (activeBill?.total || 0);
 
   // Active table seating capacity calculations for sharing
   const activeTableMaxCap = activeTable ? (activeTable.maxCapacity || activeTable.capacity || 4) : 4;

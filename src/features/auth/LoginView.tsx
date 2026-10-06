@@ -19,7 +19,7 @@ export const LoginView: React.FC = () => {
     return () => clearInterval(interval);
   }, [refreshServerSync]);
 
-  const [employeeId, setEmployeeId] = useState('EMP-101');
+  const [employeeId, setEmployeeId] = useState(() => staff[0]?.employeeId || 'EMP-401');
   const [password, setPassword] = useState('password123');
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState<string | null>(null);
