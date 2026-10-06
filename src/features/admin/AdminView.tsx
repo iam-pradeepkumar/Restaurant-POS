@@ -2264,24 +2264,6 @@ export const AdminView: React.FC = () => {
           </div>
 
           <div className="flex items-center gap-3">
-            {/* Live Multi-Device Sync Indicator */}
-            <button
-              onClick={() => {
-                refreshServerSync();
-                addToast({
-                  title: 'Real-time Sync',
-                  message: 'All device terminals, tables, and orders refreshed.',
-                  type: 'info',
-                });
-              }}
-              title="Click to manually refresh all live tables, orders and billing"
-              className="inline-flex items-center gap-1.5 text-[11px] font-bold px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200/90 hover:bg-emerald-100 transition-colors cursor-pointer"
-            >
-              <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
-              <span className="hidden sm:inline">Multi-Device Live Sync</span>
-              <span className="sm:hidden">Live</span>
-            </button>
-
             {/* Live Clock */}
             <div className="hidden sm:block text-right pr-2">
               <p className="text-xs text-slate-500 font-medium">{formatDate(currentTime)}</p>
@@ -5447,6 +5429,31 @@ export const AdminView: React.FC = () => {
           {/* ================= TAB 8: SETTINGS ================= */}
           {activeTab === 'settings' && (
             <div className="max-w-3xl space-y-6">
+              {/* Hard Reset Button */}
+              <div className="p-6 bg-rose-50 rounded-2xl border border-rose-200 space-y-3">
+                <h4 className="text-sm font-bold text-rose-900">System Reset</h4>
+                <p className="text-xs text-rose-700">
+                  This will permanently clear all orders, menu, stocks, and staff (except the Admin account). This action cannot be undone.
+                </p>
+                <Button
+                  variant="danger"
+                  size="sm"
+                  onClick={async () => {
+                    if (confirm('Are you absolutely sure you want to reset all restaurant data? This cannot be undone.')) {
+                      try {
+                        await fetch('/api/reset-all', { method: 'POST' });
+                        addToast({ title: 'System Reset', message: 'All data has been cleared.', type: 'success' });
+                        window.location.reload();
+                      } catch {
+                        addToast({ title: 'Reset Failed', message: 'Could not perform system reset.', type: 'error' });
+                      }
+                    }
+                  }}
+                >
+                  Hard Reset All Data
+                </Button>
+              </div>
+
               {/* Card 1: Restaurant Branding & Logo */}
               <div className="bg-white p-6 rounded-2xl border border-slate-200/90 shadow-xs space-y-5">
                 <div>

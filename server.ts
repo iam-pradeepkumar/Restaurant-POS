@@ -185,6 +185,17 @@ app.get(['/api/health', '/healthz'], (_req: Request, res: Response) => {
   res.status(200).json({ status: 'ok', uptime: process.uptime() });
 });
 
+app.post('/api/reset-all', (_req: Request, res: Response) => {
+  const adminStaff = INITIAL_STAFF.filter(s => s.role === 'admin');
+  const fresh = getFreshInitialState();
+  fresh.staff = adminStaff;
+  fresh.tables = INITIAL_TABLES;
+  serverState = fresh;
+  persistServerState();
+  broadcastToClients({ type: 'RESET_ALL', ...serverState });
+  res.status(200).json({ success: true });
+});
+
 // 2. Full state retrieval endpoint
 app.get('/api/sync', (_req: Request, res: Response) => {
   res.setHeader('Content-Type', 'application/json');
