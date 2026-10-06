@@ -850,7 +850,13 @@ export const BillingView: React.FC = () => {
     return true;
   });
 
-  const categories = ['All', 'Starters', 'Main Course', 'Beverages', 'Desserts', 'Breads'];
+  const configuredCategories =
+    settings.menuCategories && settings.menuCategories.length > 0
+      ? settings.menuCategories
+      : ['Starters', 'Main Course', 'Beverages', 'Desserts', 'Breads', 'Biryani', 'Snacks', 'Soups'];
+  const menuCategoriesInUse = Array.from(new Set(menu.map((m) => m.category).filter(Boolean)));
+  const combinedCategories = Array.from(new Set([...configuredCategories, ...menuCategoriesInUse]));
+  const categories = ['All', ...combinedCategories];
   const filteredDirectMenu = menu.filter((item) => {
     const matchesCat = directCategory === 'All' || item.category === directCategory;
     const matchesSearch =

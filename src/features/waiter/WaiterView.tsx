@@ -326,7 +326,13 @@ export const WaiterView: React.FC = () => {
     setNavTab('tables');
   };
 
-  const categories = ['All', 'Starters', 'Main Course', 'Beverages', 'Desserts', 'Breads'];
+  const configuredCategories =
+    settings.menuCategories && settings.menuCategories.length > 0
+      ? settings.menuCategories
+      : ['Starters', 'Main Course', 'Beverages', 'Desserts', 'Breads', 'Biryani', 'Snacks', 'Soups'];
+  const menuCategoriesInUse = Array.from(new Set(menu.map((m) => m.category).filter(Boolean)));
+  const combinedCategories = Array.from(new Set([...configuredCategories, ...menuCategoriesInUse]));
+  const categories = ['All', ...combinedCategories];
   const filteredMenu = menu.filter((item) => {
     const matchesCategory = selectedCategory === 'All' || item.category === selectedCategory;
     const matchesSearch =

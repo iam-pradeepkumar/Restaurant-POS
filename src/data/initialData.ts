@@ -1,5 +1,16 @@
 import { Table, MenuItem, StockItem, User, RestaurantSettings, Order, Bill, ActivityLog, Payment, StockConsumption, OrderCancellation } from '../types';
 
+export const DEFAULT_MENU_CATEGORIES = [
+  'Main Course',
+  'Starters',
+  'Beverages',
+  'Desserts',
+  'Breads',
+  'Biryani',
+  'Snacks',
+  'Soups',
+];
+
 export const INITIAL_SETTINGS: RestaurantSettings = {
   restaurantName: 'Vaa Nanba Restaurant',
   tagline: 'Good Food • Happy People',
@@ -20,6 +31,7 @@ export const INITIAL_SETTINGS: RestaurantSettings = {
     'Senior Admin',
     'Partner',
   ],
+  menuCategories: DEFAULT_MENU_CATEGORIES,
 };
 
 // Initial master admin so the restaurant owner can log in and manually add staff, menu, and stock

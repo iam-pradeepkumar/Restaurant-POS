@@ -252,19 +252,36 @@ export const AdminView: React.FC = () => {
     });
   });
   const totalCatItems = Object.values(categoryCounts).reduce((a, b) => a + b, 0);
-  const categoryColors: Record<string, string> = {
+  const categoryPalette = [
+    '#16A34A', // Emerald
+    '#3B82F6', // Blue
+    '#F59E0B', // Amber
+    '#EC4899', // Pink
+    '#8B5CF6', // Purple
+    '#EA580C', // Orange
+    '#06B6D4', // Cyan
+    '#10B981', // Teal
+    '#E11D48', // Rose
+    '#6366F1', // Indigo
+    '#84CC16', // Lime
+    '#D97706', // Yellow
+  ];
+  const staticCategoryColors: Record<string, string> = {
     'Main Course': '#16A34A',
     Starters: '#3B82F6',
     Beverages: '#F59E0B',
     Desserts: '#EC4899',
     Breads: '#8B5CF6',
+    Biryani: '#EA580C',
+    Snacks: '#06B6D4',
+    Soups: '#10B981',
   };
   const categoryDonutData =
     Object.keys(categoryCounts).length > 0
-      ? Object.entries(categoryCounts).map(([name, count]) => ({
+      ? Object.entries(categoryCounts).map(([name, count], idx) => ({
           name,
           value: totalCatItems > 0 ? Math.round((count / totalCatItems) * 100) : 0,
-          color: categoryColors[name] || '#64748B',
+          color: staticCategoryColors[name] || categoryPalette[idx % categoryPalette.length],
         }))
       : [
           { name: 'No Orders Yet', value: 100, color: '#E2E8F0' },
@@ -484,6 +501,98 @@ export const AdminView: React.FC = () => {
   const [reportsFilterPayment, setReportsFilterPayment] = useState<'All' | 'Cash' | 'UPI'>('All');
   const [reportsSearch, setReportsSearch] = useState('');
   const [newAuthorizerName, setNewAuthorizerName] = useState('');
+  const [newCategoryName, setNewCategoryName] = useState('');
+  const [editingCategoryIndex, setEditingCategoryIndex] = useState<number | null>(null);
+  const [editingCategoryValue, setEditingCategoryValue] = useState('');
+  const [menuCategoryFilter, setMenuCategoryFilter] = useState('All');
+
+  const configuredCategories = React.useMemo(() => {
+    const fromSettings =
+      settings.menuCategories && settings.menuCategories.length > 0
+        ? settings.menuCategories
+        : ['Main Course', 'Starters', 'Beverages', 'Desserts', 'Breads', 'Biryani', 'Snacks', 'Soups'];
+    const fromMenu = menu.map((m) => m.category).filter(Boolean);
+    return Array.from(new Set([...fromSettings, ...fromMenu]));
+  }, [settings.menuCategories, menu]);
+
+  const handleAddCategory = (rawName: string) => {
+    const trimmed = rawName.trim();
+    if (!trimmed) return;
+    const exists = configuredCategories.some((c) => c.toLowerCase() === trimmed.toLowerCase());
+    if (exists) {
+      addToast({
+        title: 'Category Exists',
+        message: `"${trimmed}" is already in the category list.`,
+        type: 'warning',
+      });
+      return;
+    }
+    const updated = [...configuredCategories, trimmed];
+    updateSettings({ menuCategories: updated });
+    setNewCategoryName('');
+    addToast({
+      title: 'Category Added',
+      message: `"${trimmed}" added to menu categories.`,
+      type: 'success',
+    });
+  };
+
+  const handleUpdateCategory = (oldName: string, newName: string) => {
+    const trimmed = newName.trim();
+    if (!trimmed || trimmed === oldName) {
+      setEditingCategoryIndex(null);
+      return;
+    }
+    const updated = configuredCategories.map((c) => (c === oldName ? trimmed : c));
+    updateSettings({ menuCategories: updated });
+    menu.forEach((m) => {
+      if (m.category === oldName) {
+        updateMenuItem(m.id, { category: trimmed });
+      }
+    });
+    setEditingCategoryIndex(null);
+    setEditingCategoryValue('');
+    addToast({
+      title: 'Category Renamed',
+      message: `Renamed "${oldName}" to "${trimmed}" and updated menu items.`,
+      type: 'success',
+    });
+  };
+
+  const handleDeleteCategory = (catToDelete: string) => {
+    if (configuredCategories.length <= 1) {
+      addToast({
+        title: 'Cannot Delete',
+        message: 'You must maintain at least one menu category.',
+        type: 'warning',
+      });
+      return;
+    }
+    const updated = configuredCategories.filter((c) => c !== catToDelete);
+    updateSettings({ menuCategories: updated });
+    const fallbackCat = updated[0] || 'Main Course';
+    menu.forEach((m) => {
+      if (m.category === catToDelete) {
+        updateMenuItem(m.id, { category: fallbackCat });
+      }
+    });
+    addToast({
+      title: 'Category Removed',
+      message: `"${catToDelete}" removed. Any existing dishes moved to "${fallbackCat}".`,
+      type: 'info',
+    });
+  };
+
+  const handleOpenAddMenu = () => {
+    setNewMenuName('');
+    setNewMenuCat((configuredCategories[0] as MenuCategory) || 'Main Course');
+    setNewMenuPrice(180);
+    setNewMenuVeg(true);
+    setNewMenuImage(
+      'https://images.unsplash.com/photo-1546833999-b9f581a1996d?auto=format&fit=crop&w=400&q=80'
+    );
+    setShowAddMenuModal(true);
+  };
 
   const handleStockPhotoCapture = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -2253,8 +2362,8 @@ export const AdminView: React.FC = () => {
 
                 <StatCard
                   title="Active Tables"
-                  value={`${occupiedTablesCount} / 12`}
-                  subtitle="Currently occupied"
+                  value={`${occupiedTablesCount} / ${tables.length}`}
+                  subtitle={`${Math.max(0, tables.length - occupiedTablesCount)} available of ${tables.length} total`}
                   icon={<Users2 className="w-6 h-6 text-amber-600" />}
                   iconBgColor="bg-amber-50 text-amber-600"
                   onClick={() => setActiveTab('tables')}
@@ -2652,11 +2761,31 @@ export const AdminView: React.FC = () => {
                 <Button
                   variant="primary"
                   size="sm"
-                  onClick={() => setShowAddMenuModal(true)}
+                  onClick={handleOpenAddMenu}
                   leftIcon={<Plus className="w-4 h-4" />}
                 >
                   Add New Dish
                 </Button>
+              </div>
+
+              {/* Category Filter Tabs */}
+              <div className="flex items-center gap-1.5 overflow-x-auto pb-1 scrollbar-none">
+                {['All', ...configuredCategories].map((cat) => (
+                  <button
+                    key={cat}
+                    onClick={() => setMenuCategoryFilter(cat)}
+                    className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all shrink-0 cursor-pointer ${
+                      menuCategoryFilter === cat
+                        ? 'bg-emerald-600 text-white shadow-xs'
+                        : 'bg-white hover:bg-slate-100 text-slate-700 border border-slate-200'
+                    }`}
+                  >
+                    {cat}
+                    {cat === 'All'
+                      ? ` (${menu.length})`
+                      : ` (${menu.filter((m) => m.category === cat).length})`}
+                  </button>
+                ))}
               </div>
 
               {/* Menu Grid or Empty State */}
@@ -2675,7 +2804,7 @@ export const AdminView: React.FC = () => {
                     <Button variant="primary" size="sm" onClick={loadStarterMenu} leftIcon={<Sparkle className="w-4 h-4" />}>
                       Load Starter Menu (9 Dishes)
                     </Button>
-                    <Button variant="outline" size="sm" onClick={() => setShowAddMenuModal(true)} leftIcon={<Plus className="w-4 h-4" />}>
+                    <Button variant="outline" size="sm" onClick={handleOpenAddMenu} leftIcon={<Plus className="w-4 h-4" />}>
                       Add New Dish
                     </Button>
                   </div>
@@ -2683,6 +2812,7 @@ export const AdminView: React.FC = () => {
               ) : (
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
                   {menu
+                    .filter((m) => (menuCategoryFilter === 'All' ? true : m.category === menuCategoryFilter))
                     .filter((m) => m.name.toLowerCase().includes(menuSearch.toLowerCase()))
                     .map((item) => (
                       <div
@@ -5655,6 +5785,223 @@ export const AdminView: React.FC = () => {
                   </div>
                 </div>
               </div>
+
+              {/* Card 5: Menu Category Management */}
+              <div className="bg-white p-6 rounded-2xl border border-slate-200/90 shadow-xs space-y-5">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                  <div>
+                    <h3 className="text-base font-bold text-slate-900 flex items-center gap-2">
+                      <UtensilsCrossed className="w-5 h-5 text-emerald-600" />
+                      Menu Category Management
+                    </h3>
+                    <p className="text-xs text-slate-500 mt-0.5">
+                      Add, organize, and manage menu categories (e.g. Main Course, Starters, Beverages, Desserts, Biryani). Newly added categories immediately become available when creating or editing dishes in Menu Management and ordering views.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const defaults = [
+                        'Main Course',
+                        'Starters',
+                        'Beverages',
+                        'Desserts',
+                        'Breads',
+                        'Biryani',
+                        'Snacks',
+                        'Soups',
+                      ];
+                      updateSettings({ menuCategories: defaults });
+                      addToast({
+                        title: 'Categories Reset',
+                        message: 'Restored standard default menu categories.',
+                        type: 'info',
+                      });
+                    }}
+                    className="text-xs font-bold text-slate-500 hover:text-slate-800 px-3 py-1 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 cursor-pointer shrink-0 self-start sm:self-auto"
+                  >
+                    Reset Defaults
+                  </button>
+                </div>
+
+                {/* Add New Category Input Form */}
+                <div className="p-4 bg-emerald-50/60 rounded-2xl border border-emerald-200/80 space-y-3">
+                  <label className="block text-xs font-bold text-emerald-950">
+                    Add New Menu Category
+                  </label>
+                  <div className="flex gap-2">
+                    <input
+                      type="text"
+                      value={newCategoryName}
+                      onChange={(e) => setNewCategoryName(e.target.value)}
+                      placeholder="e.g. Starters, Main Course, Biryani, Tandoor, Desserts..."
+                      className="flex-1 px-3.5 py-2 bg-white border border-emerald-300 rounded-xl text-xs font-bold text-slate-900 focus:outline-emerald-600"
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault();
+                          handleAddCategory(newCategoryName);
+                        }
+                      }}
+                    />
+                    <button
+                      type="button"
+                      onClick={() => handleAddCategory(newCategoryName)}
+                      className="px-4 py-2 bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs rounded-xl shadow-xs flex items-center gap-1.5 cursor-pointer shrink-0 transition-colors"
+                    >
+                      <Plus className="w-4 h-4" />
+                      <span>Add Category</span>
+                    </button>
+                  </div>
+
+                  {/* Quick-add category suggestions */}
+                  <div className="pt-1">
+                    <span className="text-[11px] font-semibold text-emerald-800 mr-2">Quick Add:</span>
+                    <div className="inline-flex flex-wrap gap-1.5 mt-1">
+                      {[
+                        'Main Course',
+                        'Starters',
+                        'Beverages',
+                        'Desserts',
+                        'Breads',
+                        'Biryani',
+                        'Snacks',
+                        'Soups',
+                        'Tandoor & Grills',
+                        'Chinese & Noodles',
+                        'South Indian',
+                        'Combos & Thalis',
+                      ]
+                        .filter(
+                          (suggestion) =>
+                            !configuredCategories.some(
+                              (c) => c.toLowerCase() === suggestion.toLowerCase()
+                            )
+                        )
+                        .slice(0, 6)
+                        .map((suggestion) => (
+                          <button
+                            key={suggestion}
+                            type="button"
+                            onClick={() => handleAddCategory(suggestion)}
+                            className="text-[11px] font-semibold px-2 py-0.5 rounded-lg bg-white/80 hover:bg-white text-emerald-700 border border-emerald-300/80 flex items-center gap-1 cursor-pointer transition-colors"
+                          >
+                            <Plus className="w-2.5 h-2.5" />
+                            {suggestion}
+                          </button>
+                        ))}
+                    </div>
+                  </div>
+                </div>
+
+                {/* Current Active Categories List */}
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-bold text-slate-700 block">
+                      Active Menu Categories ({configuredCategories.length} registered)
+                    </span>
+                    <span className="text-[11px] text-slate-400">
+                      Dishes will be organized under these categories
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    {configuredCategories.map((catName, idx) => {
+                      const dishCount = menu.filter((m) => m.category === catName).length;
+                      const isEditing = editingCategoryIndex === idx;
+
+                      return (
+                        <div
+                          key={catName}
+                          className="p-3 bg-slate-50 rounded-xl border border-slate-200/90 flex items-center justify-between gap-2 transition-all hover:bg-white hover:shadow-xs"
+                        >
+                          <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                            <div className="w-6 h-6 rounded-lg bg-emerald-100 text-emerald-800 flex items-center justify-center font-bold text-[10px] shrink-0">
+                              {idx + 1}
+                            </div>
+                            {isEditing ? (
+                              <div className="flex items-center gap-1 flex-1">
+                                <input
+                                  type="text"
+                                  value={editingCategoryValue}
+                                  onChange={(e) => setEditingCategoryValue(e.target.value)}
+                                  className="w-full px-2 py-1 bg-white border border-emerald-400 rounded-lg text-xs font-bold text-slate-900"
+                                  autoFocus
+                                  onKeyDown={(e) => {
+                                    if (e.key === 'Enter') {
+                                      e.preventDefault();
+                                      handleUpdateCategory(catName, editingCategoryValue);
+                                    } else if (e.key === 'Escape') {
+                                      setEditingCategoryIndex(null);
+                                    }
+                                  }}
+                                />
+                                <button
+                                  type="button"
+                                  onClick={() => handleUpdateCategory(catName, editingCategoryValue)}
+                                  className="p-1 bg-emerald-600 text-white rounded-md text-[10px] font-bold cursor-pointer"
+                                  title="Save"
+                                >
+                                  ✓
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setEditingCategoryIndex(null)}
+                                  className="p-1 bg-slate-200 text-slate-600 rounded-md text-[10px] font-bold cursor-pointer"
+                                  title="Cancel"
+                                >
+                                  ✕
+                                </button>
+                              </div>
+                            ) : (
+                              <div className="min-w-0">
+                                <p className="text-xs font-bold text-slate-900 truncate">{catName}</p>
+                                <p className="text-[10px] text-slate-400">
+                                  {dishCount} {dishCount === 1 ? 'dish' : 'dishes'} listed
+                                </p>
+                              </div>
+                            )}
+                          </div>
+
+                          {!isEditing && (
+                            <div className="flex items-center gap-1 shrink-0">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setEditingCategoryIndex(idx);
+                                  setEditingCategoryValue(catName);
+                                }}
+                                className="p-1.5 text-slate-400 hover:text-emerald-700 hover:bg-emerald-50 rounded-lg cursor-pointer transition-colors"
+                                title="Edit category name"
+                              >
+                                <Edit2 className="w-3.5 h-3.5" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  if (
+                                    dishCount === 0 ||
+                                    confirm(
+                                      `"${catName}" has ${dishCount} dishes. Remove category and move dishes to "${
+                                        configuredCategories.find((c) => c !== catName) || 'Main Course'
+                                      }"?`
+                                    )
+                                  ) {
+                                    handleDeleteCategory(catName);
+                                  }
+                                }}
+                                className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg cursor-pointer transition-colors"
+                                title="Delete category"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              </div>
             </div>
           )}
         </main>
@@ -6820,11 +7167,11 @@ export const AdminView: React.FC = () => {
                     onChange={(e) => setNewMenuCat(e.target.value as MenuCategory)}
                     className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-900"
                   >
-                    <option value="Starters">Starters</option>
-                    <option value="Main Course">Main Course</option>
-                    <option value="Beverages">Beverages</option>
-                    <option value="Desserts">Desserts</option>
-                    <option value="Breads">Breads</option>
+                    {configuredCategories.map((cat) => (
+                      <option key={cat} value={cat}>
+                        {cat}
+                      </option>
+                    ))}
                   </select>
                 </div>
 
@@ -6961,11 +7308,11 @@ export const AdminView: React.FC = () => {
                     onChange={(e) => setEditMenuCat(e.target.value as MenuCategory)}
                     className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-900 focus:outline-emerald-600"
                   >
-                    <option value="Starters">Starters</option>
-                    <option value="Main Course">Main Course</option>
-                    <option value="Beverages">Beverages</option>
-                    <option value="Desserts">Desserts</option>
-                    <option value="Breads">Breads</option>
+                    {Array.from(new Set([...configuredCategories, editMenuCat])).map((cat) => (
+                      <option key={cat} value={cat}>
+                        {cat}
+                      </option>
+                    ))}
                   </select>
                 </div>
 

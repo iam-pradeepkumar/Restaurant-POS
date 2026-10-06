@@ -48,7 +48,7 @@ export interface Table {
   customerPhone?: string;
 }
 
-export type MenuCategory = 'All' | 'Starters' | 'Main Course' | 'Beverages' | 'Desserts' | 'Breads';
+export type MenuCategory = string;
 
 export interface RecipeIngredient {
   stockItemId: string;
@@ -302,4 +302,5 @@ export interface RestaurantSettings {
   logoUrl?: string;
   upiQrImage?: string;
   discountAuthorizers?: string[];
+  menuCategories?: string[];
 }

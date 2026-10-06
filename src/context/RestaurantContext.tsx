@@ -385,7 +385,17 @@ export const RestaurantProvider: React.FC<{ children: React.ReactNode }> = ({ ch
   const [settings, setSettings] = useState<RestaurantSettings>(() => {
     try {
       const stored = localStorage.getItem(STORAGE_KEYS.SETTINGS);
-      if (stored) return JSON.parse(stored);
+      if (stored) {
+        const parsed = JSON.parse(stored);
+        return {
+          ...INITIAL_SETTINGS,
+          ...parsed,
+          menuCategories:
+            Array.isArray(parsed.menuCategories) && parsed.menuCategories.length > 0
+              ? parsed.menuCategories
+              : INITIAL_SETTINGS.menuCategories,
+        };
+      }
     } catch {
       // ignore
     }
