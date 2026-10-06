@@ -433,9 +433,7 @@ export const BillingView: React.FC = () => {
         : '',
       divider,
       `*Bill No:* #${billData.billId.slice(-6).toUpperCase()}`,
-      `*Table / Order:* ${billData.tableName}`,
       `*Date & Time:* ${dateFormatted} at ${timeFormatted}`,
-      `*Customer:* ${billData.customerName || 'Valued Guest'}`,
       divider,
       `*ITEMS ORDERED:*`,
       ...billData.items.map(
