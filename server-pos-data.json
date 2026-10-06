@@ -1,6 +1,6 @@
 {
-  "version": 6,
-  "timestamp": "2026-10-06T03:13:07.463Z",
+  "version": 10,
+  "timestamp": "2026-10-06T04:13:13.949Z",
   "orders": [],
   "bills": [],
   "tables": [
@@ -444,5 +444,6 @@
   "expenses": [],
   "cancellations": [],
   "consumptions": [],
-  "restockRecords": []
+  "restockRecords": [],
+  "activities": []
 }

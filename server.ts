@@ -146,13 +146,15 @@ function broadcastToClients(data: any) {
 // 1. Server-Sent Events (SSE) endpoint for sub-millisecond cross-device push
 app.get('/api/events', (_req: Request, res: Response) => {
   res.writeHead(200, {
-    'Content-Type': 'text/event-stream',
-    'Cache-Control': 'no-cache, no-transform',
+    'Content-Type': 'text/event-stream; charset=utf-8',
+    'Cache-Control': 'no-cache, no-transform, no-store',
     Connection: 'keep-alive',
+    'X-Accel-Buffering': 'no',
     'Access-Control-Allow-Origin': '*',
   });
 
-  // Push immediate initial state on connect
+  // Push immediate connection acknowledgment & full initial state
+  res.write(': connected\n\n');
   res.write(`data: ${JSON.stringify({ type: 'INIT_SYNC', ...serverState })}\n\n`);
 
   sseClients.push(res);
@@ -165,7 +167,7 @@ app.get('/api/events', (_req: Request, res: Response) => {
   });
 });
 
-// Periodic keepalive comment ping every 15s to keep connections healthy
+// Periodic keepalive comment ping every 5s to keep connections healthy through reverse proxies
 setInterval(() => {
   for (let i = sseClients.length - 1; i >= 0; i--) {
     try {
@@ -174,7 +176,7 @@ setInterval(() => {
       sseClients.splice(i, 1);
     }
   }
-}, 15000);
+}, 5000);
 
 // 2. Full state retrieval endpoint
 app.get('/api/sync', (_req: Request, res: Response) => {

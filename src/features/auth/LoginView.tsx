@@ -9,9 +9,13 @@ export const LoginView: React.FC = () => {
   const { login, staff, settings, refreshServerSync } = useRestaurant();
   const navigate = useNavigate();
 
-  // Refresh server sync immediately when opening login screen on any device
+  // Refresh server sync immediately when opening login screen and poll periodically
   useEffect(() => {
     refreshServerSync();
+    const interval = setInterval(() => {
+      refreshServerSync();
+    }, 2000);
+    return () => clearInterval(interval);
   }, [refreshServerSync]);
 
   const [employeeId, setEmployeeId] = useState('EMP-101');
@@ -19,12 +23,19 @@ export const LoginView: React.FC = () => {
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [showCredentials, setShowCredentials] = useState(true);
+  const [selectedRoleFilter, setSelectedRoleFilter] = useState<'all' | UserRole>('all');
 
   const roleRoutes: Record<UserRole, string> = {
     waiter: '/waiter',
     kitchen: '/kitchen',
     cashier: '/billing',
     admin: '/admin',
+  };
+
+  const handleSelectStaff = (s: typeof staff[0]) => {
+    setEmployeeId(s.employeeId);
+    setPassword(s.password || 'password123');
+    setError(null);
   };
 
   const handleSubmit = (e: React.FormEvent) => {
@@ -49,6 +60,10 @@ export const LoginView: React.FC = () => {
       setError('Invalid Employee ID or Password. Please check demo credentials or ask Admin to register your account.');
     }
   };
+
+  const filteredStaff = selectedRoleFilter === 'all'
+    ? staff
+    : staff.filter((s) => s.role === selectedRoleFilter);
 
   return (
     <div className="min-h-screen bg-gradient-to-b from-[#EDF7F2] via-[#F3FAF6] to-white flex flex-col justify-center items-center p-4 selection:bg-emerald-100">
@@ -143,51 +158,81 @@ export const LoginView: React.FC = () => {
         </div>
 
         {/* Demo Credentials Quick-Select */}
-        <div className="mt-4 bg-white/80 backdrop-blur-xs rounded-xl p-3.5 border border-slate-200 text-xs shadow-2xs">
+        <div className="mt-4 bg-white/80 backdrop-blur-xs rounded-2xl p-4 border border-slate-200 text-xs shadow-2xs space-y-3">
           <div className="flex items-center justify-between">
-            <span className="font-semibold text-slate-700">Quick Demo Accounts</span>
+            <div className="flex items-center gap-2">
+              <span className="font-bold text-slate-800">Quick Staff Account Select</span>
+              <span className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800">
+                <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
+                Live Sync Active
+              </span>
+            </div>
             <button
               onClick={() => setShowCredentials(!showCredentials)}
-              className="text-emerald-600 hover:text-emerald-700 font-medium underline cursor-pointer text-[11px]"
+              className="text-emerald-700 hover:text-emerald-800 font-bold underline cursor-pointer text-[11px]"
             >
               {showCredentials ? 'Hide' : 'Show'}
             </button>
           </div>
 
           {showCredentials && (
-            <div className="mt-2.5 grid grid-cols-2 gap-2">
-              {staff.map((s) => (
-                <button
-                  key={s.id}
-                  type="button"
-                  onClick={() => {
-                    setEmployeeId(s.employeeId);
-                    setPassword(s.password || 'password123');
-                    setError(null);
-                  }}
-                  className={`p-2 rounded-lg text-left border transition-all cursor-pointer ${
-                    employeeId.toUpperCase() === s.employeeId.toUpperCase()
-                      ? 'bg-emerald-50/80 border-emerald-300 text-emerald-900 ring-1 ring-emerald-300'
-                      : 'bg-slate-50 hover:bg-slate-100 border-slate-200 text-slate-700'
-                  }`}
-                >
-                  <div className="flex items-center justify-between gap-1">
-                    <p className="font-bold text-[11px] truncate">{s.name}</p>
-                    {s.role !== 'admin' && (
-                      <span
-                        className={`text-[9px] font-bold px-1.5 py-0.2 rounded-full shrink-0 ${
-                          s.authorized !== false
-                            ? 'bg-emerald-100 text-emerald-800'
-                            : 'bg-amber-100 text-amber-800'
-                        }`}
-                      >
-                        {s.authorized !== false ? 'Authorized' : 'Off-Duty'}
-                      </span>
-                    )}
-                  </div>
-                  <p className="text-[10px] text-slate-500 capitalize">{s.role} • <span className="font-mono font-semibold">{s.employeeId}</span></p>
-                </button>
-              ))}
+            <div className="space-y-2.5">
+              {/* Role filter buttons */}
+              <div className="flex flex-wrap gap-1 p-1 bg-slate-100/80 rounded-xl">
+                {[
+                  { id: 'all', label: 'All Roles' },
+                  { id: 'waiter', label: 'Waiters' },
+                  { id: 'kitchen', label: 'Kitchen' },
+                  { id: 'cashier', label: 'Cashier' },
+                  { id: 'admin', label: 'Admin' },
+                ].map((rf) => (
+                  <button
+                    key={rf.id}
+                    type="button"
+                    onClick={() => setSelectedRoleFilter(rf.id as any)}
+                    className={`px-2.5 py-1 rounded-lg text-[10px] font-bold transition-all cursor-pointer ${
+                      selectedRoleFilter === rf.id
+                        ? 'bg-white text-emerald-800 shadow-2xs'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    {rf.label}
+                  </button>
+                ))}
+              </div>
+
+              <div className="grid grid-cols-2 gap-2">
+                {filteredStaff.map((s) => (
+                  <button
+                    key={s.id}
+                    type="button"
+                    onClick={() => handleSelectStaff(s)}
+                    className={`p-2 rounded-xl text-left border transition-all cursor-pointer ${
+                      employeeId.toUpperCase() === s.employeeId.toUpperCase()
+                        ? 'bg-emerald-50/90 border-emerald-400 text-emerald-950 ring-2 ring-emerald-400/30'
+                        : 'bg-white hover:bg-slate-50 border-slate-200 text-slate-700'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-1">
+                      <p className="font-bold text-[11px] truncate">{s.name}</p>
+                      {s.role !== 'admin' && (
+                        <span
+                          className={`text-[9px] font-bold px-1.5 py-0.2 rounded-full shrink-0 ${
+                            s.authorized !== false
+                              ? 'bg-emerald-100 text-emerald-800'
+                              : 'bg-amber-100 text-amber-800'
+                          }`}
+                        >
+                          {s.authorized !== false ? 'Active' : 'Off-Duty'}
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-[10px] text-slate-500 capitalize mt-0.5">
+                      {s.role} • <span className="font-mono font-bold text-slate-700">{s.employeeId}</span>
+                    </p>
+                  </button>
+                ))}
+              </div>
             </div>
           )}
         </div>

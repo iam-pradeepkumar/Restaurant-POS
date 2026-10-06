@@ -430,6 +430,7 @@ export const RestaurantProvider: React.FC<{ children: React.ReactNode }> = ({ ch
   const hasSeededTablesRef = useRef(false);
   const hasSeededStaffRef = useRef(false);
   const prevOrdersMapRef = useRef<Map<string, Order>>(new Map());
+  const lastServerVersionRef = useRef(0);
 
   // Real-time synchronization with Firebase Cloud Firestore (runs once on mount)
   useEffect(() => {
@@ -733,19 +734,21 @@ export const RestaurantProvider: React.FC<{ children: React.ReactNode }> = ({ ch
     // 14. Server-Sent Events (SSE) for sub-50ms instant multi-device push updates
     let eventSource: EventSource | null = null;
     let sseRetryTimer: any = null;
-    let lastServerVersion = 0;
 
     const setupSSE = () => {
       if (!isSubscribed || typeof window === 'undefined' || typeof EventSource === 'undefined') return;
       try {
+        if (eventSource) {
+          eventSource.close();
+        }
         eventSource = new EventSource('/api/events');
         eventSource.onmessage = (event) => {
           if (!isSubscribed) return;
           try {
             const parsed = JSON.parse(event.data);
             if (parsed && typeof parsed === 'object') {
-              if (parsed.version && parsed.version > lastServerVersion) {
-                lastServerVersion = parsed.version;
+              if (parsed.version && parsed.version > lastServerVersionRef.current) {
+                lastServerVersionRef.current = parsed.version;
               }
               setSyncStatus('connected');
               applyServerSyncData(parsed);
@@ -790,7 +793,7 @@ export const RestaurantProvider: React.FC<{ children: React.ReactNode }> = ({ ch
 
     setupSSE();
 
-    // 15. Continuous polling fallback (syncs across devices every 1.5s as redundant safeguard)
+    // 15. Continuous polling fallback (syncs across devices every 1s as redundant safeguard)
     let syncTimer: any = null;
 
     const pollServerSync = async () => {
@@ -800,8 +803,14 @@ export const RestaurantProvider: React.FC<{ children: React.ReactNode }> = ({ ch
           const contentType = res.headers.get('content-type');
           if (contentType && contentType.includes('application/json')) {
             const data = await res.json();
-            if (data.version && data.version > lastServerVersion) {
-              lastServerVersion = data.version;
+            if (
+              data &&
+              typeof data === 'object' &&
+              (data.version === undefined ||
+                data.version > lastServerVersionRef.current ||
+                lastServerVersionRef.current === 0)
+            ) {
+              if (data.version) lastServerVersionRef.current = data.version;
               setSyncStatus('connected');
               applyServerSyncData(data);
             }
@@ -813,7 +822,7 @@ export const RestaurantProvider: React.FC<{ children: React.ReactNode }> = ({ ch
     };
 
     pollServerSync();
-    syncTimer = setInterval(pollServerSync, 1500);
+    syncTimer = setInterval(pollServerSync, 1000);
 
     return () => {
       isSubscribed = false;
@@ -1031,7 +1040,14 @@ export const RestaurantProvider: React.FC<{ children: React.ReactNode }> = ({ ch
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(syncBody),
-        }).catch((err) => console.warn('[Sync] Server post error:', err));
+        })
+          .then((r) => r.json())
+          .then((res) => {
+            if (res && res.version) {
+              lastServerVersionRef.current = res.version;
+            }
+          })
+          .catch((err) => console.warn('[Sync] Server post error:', err));
 
         if ('BroadcastChannel' in window) {
           const channel = new BroadcastChannel('vaa_nanba_pos_channel_v5');
@@ -1058,6 +1074,10 @@ export const RestaurantProvider: React.FC<{ children: React.ReactNode }> = ({ ch
       if (res.ok) {
         const data = await res.json();
         if (data && typeof data === 'object') {
+          if (data.version) {
+            lastServerVersionRef.current = data.version;
+          }
+          setSyncStatus('connected');
           if (Array.isArray(data.orders)) {
             const sorted = [...data.orders].sort((a, b) => (b.orderNumber || 0) - (a.orderNumber || 0));
             setOrders(sorted);
@@ -2496,6 +2516,7 @@ export const RestaurantProvider: React.FC<{ children: React.ReactNode }> = ({ ch
       }
 
       broadcastSync({
+        orders: updatedOrders,
         bills: updatedBills,
         tables: updatedTables,
         payments: updatedPayments,
@@ -2522,7 +2543,7 @@ export const RestaurantProvider: React.FC<{ children: React.ReactNode }> = ({ ch
 
       return newPayment;
     },
-    [bills, tables, payments, currentUser?.name, activities, settings.soundAlerts, broadcastSync, addToast]
+    [bills, tables, payments, orders, currentUser?.name, activities, settings.soundAlerts, broadcastSync, addToast]
   );
 
   const createDirectBill = useCallback(
