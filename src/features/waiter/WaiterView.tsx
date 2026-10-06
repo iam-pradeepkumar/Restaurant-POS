@@ -26,6 +26,7 @@ import {
 import { Button } from '../../components/common/Button';
 import { Badge } from '../../components/common/Badge';
 import { QtyStepper } from '../../components/common/QtyStepper';
+import { BrandLogo } from '../../components/common/BrandLogo';
 
 type WaiterNavTab = 'tables' | 'timeline' | 'menu-picker' | 'orders';
 
@@ -307,13 +308,12 @@ export const WaiterView: React.FC = () => {
       <header className="bg-white border-b border-slate-200/80 px-3.5 sm:px-4 py-2.5 sticky top-0 z-30 shadow-2xs">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2 min-w-0">
-            <div className="w-8 h-8 rounded-xl bg-emerald-100 border border-emerald-200 flex items-center justify-center text-emerald-700 shrink-0 overflow-hidden">
-              {settings.logoUrl ? (
-                <img src={settings.logoUrl} alt="Logo" className="w-full h-full object-cover" />
-              ) : (
-                <ChefHat className="w-4 h-4 text-emerald-600" />
-              )}
-            </div>
+            <BrandLogo
+              logoUrl={settings.logoUrl}
+              alt={settings.restaurantName || 'Logo'}
+              className="w-8 h-8 rounded-xl bg-emerald-100 border border-emerald-200 flex items-center justify-center text-emerald-700 shrink-0 overflow-hidden shadow-2xs"
+              fallbackIcon={<ChefHat className="w-4 h-4 text-emerald-600" />}
+            />
             <div className="min-w-0">
               <h1 className="text-xs sm:text-sm font-black text-slate-900 leading-tight truncate">
                 {settings.restaurantName}

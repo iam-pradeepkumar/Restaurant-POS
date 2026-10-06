@@ -17,6 +17,7 @@ import {
   Sparkles,
 } from 'lucide-react';
 import { Badge } from '../../components/common/Badge';
+import { BrandLogo } from '../../components/common/BrandLogo';
 
 export const KitchenView: React.FC = () => {
   const {
@@ -92,17 +93,16 @@ export const KitchenView: React.FC = () => {
       {/* Top Header - Matches Vaa Nanba Restaurant dashboard styling */}
       <header className="bg-[#0B3B24] text-white px-4 sm:px-6 py-3.5 sticky top-0 z-30 shadow-md flex items-center justify-between border-b border-emerald-900/60">
         <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-xl bg-amber-500/20 border border-amber-500/40 flex items-center justify-center text-amber-400 overflow-hidden shrink-0">
-            {settings.logoUrl ? (
-              <img src={settings.logoUrl} alt="Logo" className="w-full h-full object-cover" />
-            ) : (
-              <ChefHat className="w-6 h-6" />
-            )}
-          </div>
+          <BrandLogo
+            logoUrl={settings.logoUrl}
+            alt={settings.restaurantName || 'Logo'}
+            className="w-10 h-10 rounded-xl bg-amber-500/20 border border-amber-500/40 flex items-center justify-center text-amber-400 overflow-hidden shrink-0 shadow-xs"
+            fallbackIcon={<ChefHat className="w-6 h-6 text-amber-400" />}
+          />
           <div>
             <div className="flex items-center gap-2">
               <h1 className="text-base sm:text-lg font-black text-white tracking-wide">
-                Kitchen Display System
+                {settings.restaurantName || 'Kitchen Display System'}
               </h1>
               <button
                 onClick={() => {

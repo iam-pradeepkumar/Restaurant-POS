@@ -618,14 +618,21 @@ export const RestaurantProvider: React.FC<{ children: React.ReactNode }> = ({ ch
       'general',
       (remoteSettings) => {
         if (!isSubscribed) return;
-        if (remoteSettings) {
-          setSettings((prev) => ({
-            ...INITIAL_SETTINGS,
-            ...prev,
-            ...remoteSettings,
-            logoUrl: remoteSettings.logoUrl !== undefined ? remoteSettings.logoUrl : prev.logoUrl,
-            upiQrImage: remoteSettings.upiQrImage !== undefined ? remoteSettings.upiQrImage : prev.upiQrImage,
-          }));
+        if (remoteSettings && typeof remoteSettings === 'object') {
+          setSettings((prev) => {
+            const next = {
+              ...INITIAL_SETTINGS,
+              ...prev,
+              ...remoteSettings,
+              logoUrl: remoteSettings.logoUrl !== undefined && remoteSettings.logoUrl !== '' 
+                ? remoteSettings.logoUrl 
+                : prev.logoUrl,
+            };
+            try {
+              localStorage.setItem(STORAGE_KEYS.SETTINGS, JSON.stringify(next));
+            } catch {}
+            return next;
+          });
         }
       }
     );
@@ -670,64 +677,132 @@ export const RestaurantProvider: React.FC<{ children: React.ReactNode }> = ({ ch
         const sorted = [...data.orders].sort(
           (a, b) => (b.orderNumber || 0) - (a.orderNumber || 0)
         );
-        setOrders(sorted);
-        localStorage.setItem(STORAGE_KEYS.ORDERS, JSON.stringify(sorted));
+        setOrders((prev) => {
+          if (JSON.stringify(prev) === JSON.stringify(sorted)) return prev;
+          try {
+            localStorage.setItem(STORAGE_KEYS.ORDERS, JSON.stringify(sorted));
+          } catch {}
+          return sorted;
+        });
       }
 
       if (Array.isArray(data.bills)) {
-        setBills(data.bills);
-        localStorage.setItem(STORAGE_KEYS.BILLS, JSON.stringify(data.bills));
+        setBills((prev) => {
+          if (JSON.stringify(prev) === JSON.stringify(data.bills)) return prev;
+          try {
+            localStorage.setItem(STORAGE_KEYS.BILLS, JSON.stringify(data.bills));
+          } catch {}
+          return data.bills;
+        });
       }
       if (Array.isArray(data.tables) && data.tables.length > 0) {
         const sorted = [...data.tables].sort((a, b) => a.number - b.number);
-        setTables(sorted);
-        localStorage.setItem(STORAGE_KEYS.TABLES, JSON.stringify(sorted));
+        setTables((prev) => {
+          if (JSON.stringify(prev) === JSON.stringify(sorted)) return prev;
+          try {
+            localStorage.setItem(STORAGE_KEYS.TABLES, JSON.stringify(sorted));
+          } catch {}
+          return sorted;
+        });
       }
       if (Array.isArray(data.payments)) {
         const sorted = [...data.payments].sort(
           (a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime()
         );
-        setPayments(sorted);
-        localStorage.setItem(STORAGE_KEYS.PAYMENTS, JSON.stringify(sorted));
+        setPayments((prev) => {
+          if (JSON.stringify(prev) === JSON.stringify(sorted)) return prev;
+          try {
+            localStorage.setItem(STORAGE_KEYS.PAYMENTS, JSON.stringify(sorted));
+          } catch {}
+          return sorted;
+        });
       }
       if (Array.isArray(data.stock) && data.stock.length > 0) {
-        setStock(data.stock);
-        localStorage.setItem(STORAGE_KEYS.STOCK, JSON.stringify(data.stock));
+        setStock((prev) => {
+          if (JSON.stringify(prev) === JSON.stringify(data.stock)) return prev;
+          try {
+            localStorage.setItem(STORAGE_KEYS.STOCK, JSON.stringify(data.stock));
+          } catch {}
+          return data.stock;
+        });
       }
       if (Array.isArray(data.menu) && data.menu.length > 0) {
-        setMenu(data.menu);
-        localStorage.setItem(STORAGE_KEYS.MENU, JSON.stringify(data.menu));
+        setMenu((prev) => {
+          if (JSON.stringify(prev) === JSON.stringify(data.menu)) return prev;
+          try {
+            localStorage.setItem(STORAGE_KEYS.MENU, JSON.stringify(data.menu));
+          } catch {}
+          return data.menu;
+        });
       }
       if (Array.isArray(data.staff) && data.staff.length > 0) {
-        setStaff(data.staff);
-        localStorage.setItem(STORAGE_KEYS.STAFF, JSON.stringify(data.staff));
+        setStaff((prev) => {
+          if (JSON.stringify(prev) === JSON.stringify(data.staff)) return prev;
+          try {
+            localStorage.setItem(STORAGE_KEYS.STAFF, JSON.stringify(data.staff));
+          } catch {}
+          return data.staff;
+        });
       }
       if (Array.isArray(data.expenses)) {
-        setExpenses(data.expenses);
-        localStorage.setItem(STORAGE_KEYS.EXPENSES, JSON.stringify(data.expenses));
+        setExpenses((prev) => {
+          if (JSON.stringify(prev) === JSON.stringify(data.expenses)) return prev;
+          try {
+            localStorage.setItem(STORAGE_KEYS.EXPENSES, JSON.stringify(data.expenses));
+          } catch {}
+          return data.expenses;
+        });
       }
       if (Array.isArray(data.cancellations)) {
-        setCancellations(data.cancellations);
-        localStorage.setItem(STORAGE_KEYS.CANCELLATIONS, JSON.stringify(data.cancellations));
+        setCancellations((prev) => {
+          if (JSON.stringify(prev) === JSON.stringify(data.cancellations)) return prev;
+          try {
+            localStorage.setItem(STORAGE_KEYS.CANCELLATIONS, JSON.stringify(data.cancellations));
+          } catch {}
+          return data.cancellations;
+        });
       }
       if (Array.isArray(data.consumptions)) {
-        setConsumptions(data.consumptions);
-        localStorage.setItem(STORAGE_KEYS.CONSUMPTIONS, JSON.stringify(data.consumptions));
+        setConsumptions((prev) => {
+          if (JSON.stringify(prev) === JSON.stringify(data.consumptions)) return prev;
+          try {
+            localStorage.setItem(STORAGE_KEYS.CONSUMPTIONS, JSON.stringify(data.consumptions));
+          } catch {}
+          return data.consumptions;
+        });
       }
       if (Array.isArray(data.restockRecords)) {
-        setRestockRecords(data.restockRecords);
-        localStorage.setItem(STORAGE_KEYS.RESTOCK, JSON.stringify(data.restockRecords));
+        setRestockRecords((prev) => {
+          if (JSON.stringify(prev) === JSON.stringify(data.restockRecords)) return prev;
+          try {
+            localStorage.setItem(STORAGE_KEYS.RESTOCK, JSON.stringify(data.restockRecords));
+          } catch {}
+          return data.restockRecords;
+        });
       }
       if (Array.isArray(data.activities)) {
-        setActivities(data.activities);
-        localStorage.setItem(STORAGE_KEYS.ACTIVITIES, JSON.stringify(data.activities));
+        setActivities((prev) => {
+          if (JSON.stringify(prev) === JSON.stringify(data.activities)) return prev;
+          try {
+            localStorage.setItem(STORAGE_KEYS.ACTIVITIES, JSON.stringify(data.activities));
+          } catch {}
+          return data.activities;
+        });
       }
-      if (data.settings) {
-        setSettings((prev) => ({ ...prev, ...data.settings }));
-        localStorage.setItem(
-          STORAGE_KEYS.SETTINGS,
-          JSON.stringify({ ...settings, ...data.settings })
-        );
+      if (data.settings && typeof data.settings === 'object') {
+        setSettings((prev) => {
+          const merged = {
+            ...prev,
+            ...data.settings,
+            // Keep existing logoUrl if remote is missing/undefined unless explicitly set
+            logoUrl: data.settings.logoUrl !== undefined ? data.settings.logoUrl : prev.logoUrl,
+          };
+          if (JSON.stringify(prev) === JSON.stringify(merged)) return prev;
+          try {
+            localStorage.setItem(STORAGE_KEYS.SETTINGS, JSON.stringify(merged));
+          } catch {}
+          return merged;
+        });
       }
     };
 
@@ -3575,6 +3650,9 @@ export const RestaurantProvider: React.FC<{ children: React.ReactNode }> = ({ ch
     (updates: Partial<RestaurantSettings>) => {
       setSettings((prev) => {
         const next = { ...prev, ...updates };
+        try {
+          localStorage.setItem(STORAGE_KEYS.SETTINGS, JSON.stringify(next));
+        } catch {}
         broadcastSync({ settings: next });
         saveDocument('settings', 'general', next as unknown as Record<string, unknown>);
         return next;

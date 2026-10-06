@@ -73,6 +73,7 @@ import { processImageUpload } from '../../lib/imageUtils';
 import { Badge } from '../../components/common/Badge';
 import { Button } from '../../components/common/Button';
 import { StatCard } from '../../components/common/StatCard';
+import { BrandLogo } from '../../components/common/BrandLogo';
 import {
   MenuItem,
   MenuCategory,
@@ -1716,13 +1717,12 @@ export const AdminView: React.FC = () => {
         <div>
           {/* Logo & Brand */}
           <div className="flex items-center gap-3 px-2 py-3 mb-4">
-            <div className="w-10 h-10 rounded-2xl bg-emerald-50 border border-emerald-200 flex items-center justify-center text-emerald-600 shadow-2xs overflow-hidden shrink-0">
-              {settings.logoUrl ? (
-                <img src={settings.logoUrl} alt="Logo" className="w-full h-full object-cover" />
-              ) : (
-                <Sprout className="w-6 h-6 text-emerald-600" />
-              )}
-            </div>
+            <BrandLogo
+              logoUrl={settings.logoUrl}
+              alt={settings.restaurantName || 'Logo'}
+              className="w-10 h-10 rounded-2xl bg-emerald-50 border border-emerald-200 flex items-center justify-center text-emerald-600 shadow-2xs overflow-hidden shrink-0"
+              fallbackIcon={<Sprout className="w-6 h-6 text-emerald-600" />}
+            />
             <div className="min-w-0">
               <h1 className="text-sm font-bold text-slate-900 leading-tight truncate">
                 {settings.restaurantName}
@@ -1779,8 +1779,13 @@ export const AdminView: React.FC = () => {
             <div>
               <div className="flex items-center justify-between pb-4 border-b border-slate-100">
                 <div className="flex items-center gap-2.5">
-                  <Sprout className="w-6 h-6 text-emerald-600" />
-                  <span className="font-bold text-sm text-slate-900">Vaa Nanba</span>
+                  <BrandLogo
+                    logoUrl={settings.logoUrl}
+                    alt={settings.restaurantName || 'Logo'}
+                    className="w-7 h-7 rounded-lg bg-emerald-50 border border-emerald-200 flex items-center justify-center text-emerald-600 overflow-hidden shrink-0"
+                    fallbackIcon={<Sprout className="w-5 h-5 text-emerald-600" />}
+                  />
+                  <span className="font-bold text-sm text-slate-900">{settings.restaurantName || 'Vaa Nanba'}</span>
                 </div>
                 <button
                   onClick={() => setMobileSidebarOpen(false)}
@@ -4732,17 +4737,12 @@ export const AdminView: React.FC = () => {
 
                 {/* Logo Uploader & Live Preview */}
                 <div className="p-4 bg-slate-50 rounded-2xl border border-slate-200 flex flex-col sm:flex-row items-center gap-5">
-                  <div className="w-24 h-24 rounded-2xl bg-white border-2 border-dashed border-slate-300 flex items-center justify-center overflow-hidden shadow-xs shrink-0">
-                    {settings.logoUrl ? (
-                      <img
-                        src={settings.logoUrl}
-                        alt="Restaurant Logo"
-                        className="w-full h-full object-cover"
-                      />
-                    ) : (
-                      <Sprout className="w-12 h-12 text-emerald-500" />
-                    )}
-                  </div>
+                  <BrandLogo
+                    logoUrl={settings.logoUrl}
+                    alt="Restaurant Logo"
+                    className="w-24 h-24 rounded-2xl bg-white border-2 border-dashed border-slate-300 flex items-center justify-center overflow-hidden shadow-xs shrink-0"
+                    fallbackIcon={<Sprout className="w-12 h-12 text-emerald-500" />}
+                  />
 
                   <div className="flex-1 space-y-2 text-center sm:text-left">
                     <div>
@@ -4858,109 +4858,22 @@ export const AdminView: React.FC = () => {
                 </div>
               </div>
 
-              {/* Card 2: UPI Payment & Custom QR Code */}
+              {/* Card 2: UPI Payment Configuration */}
               <div className="bg-white p-6 rounded-2xl border border-slate-200/90 shadow-xs space-y-5">
                 <div>
                   <h3 className="text-base font-bold text-slate-900 flex items-center gap-2">
-                    <QrCode className="w-5 h-5 text-blue-600" />
-                    UPI Payments & Custom QR Code
+                    <Wallet className="w-5 h-5 text-blue-600" />
+                    UPI Payments Configuration
                   </h3>
                   <p className="text-xs text-slate-500">
-                    Upload your custom UPI QR code image (Google Pay, PhonePe, Paytm, Bank QR) displayed to customers during checkout.
+                    Configure your UPI VPA handle and Payee name for digital payment accounting and settlement records.
                   </p>
-                </div>
-
-                {/* QR Image Uploader & Live Preview */}
-                <div className="p-4 bg-slate-50 rounded-2xl border border-slate-200 flex flex-col sm:flex-row items-center gap-5">
-                  <div className="w-32 h-32 rounded-2xl bg-white border-2 border-dashed border-slate-300 flex items-center justify-center p-2 shadow-xs shrink-0 overflow-hidden">
-                    <img
-                      src={
-                        settings.upiQrImage ||
-                        `https://api.qrserver.com/v1/create-qr-code/?size=180x180&data=${encodeURIComponent(
-                          `upi://pay?pa=${settings.upiId || 'vaananba@upi'}&pn=${encodeURIComponent(
-                            settings.upiName || settings.restaurantName
-                          )}&cu=INR`
-                        )}`
-                      }
-                      alt="UPI QR Preview"
-                      className="w-full h-full object-contain rounded-lg"
-                    />
-                  </div>
-
-                  <div className="flex-1 space-y-2 text-center sm:text-left">
-                    <div>
-                      <div className="flex items-center justify-center sm:justify-start gap-2">
-                        <h4 className="text-xs font-bold text-slate-900">Custom UPI QR Code (Upload Only)</h4>
-                        {settings.upiQrImage ? (
-                          <span className="text-[10px] font-bold px-2 py-0.5 bg-emerald-100 text-emerald-800 rounded-full">
-                            Custom Upload Active
-                          </span>
-                        ) : (
-                          <span className="text-[10px] font-bold px-2 py-0.5 bg-blue-100 text-blue-800 rounded-full">
-                            Auto Dynamic QR
-                          </span>
-                        )}
-                      </div>
-                      <p className="text-[11px] text-slate-500 mt-0.5">
-                        Upload your Google Pay, PhonePe, Paytm, BharatPe, or Bank QR Code image.
-                      </p>
-                    </div>
-
-                    <div className="flex flex-wrap items-center justify-center sm:justify-start gap-2">
-                      <label className="px-4 py-2 bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold rounded-xl cursor-pointer shadow-xs transition-colors flex items-center gap-2">
-                        <Upload className="w-4 h-4" />
-                        <span>Upload QR Code</span>
-                        <input
-                          type="file"
-                          accept="image/*"
-                          className="hidden"
-                          onChange={async (e) => {
-                            const file = e.target.files?.[0];
-                            if (file) {
-                              try {
-                                const dataUrl = await processImageUpload(file, 500, 500, 0.92);
-                                updateSettings({ upiQrImage: dataUrl });
-                                addToast({
-                                  title: 'UPI QR Code Updated',
-                                  message: 'Custom UPI QR image uploaded and saved.',
-                                  type: 'success',
-                                });
-                              } catch {
-                                addToast({
-                                  title: 'Upload Failed',
-                                  message: 'Could not process the selected QR image.',
-                                  type: 'error',
-                                });
-                              }
-                            }
-                          }}
-                        />
-                      </label>
-
-                      {settings.upiQrImage && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            updateSettings({ upiQrImage: '' });
-                            addToast({
-                              title: 'QR Reverted',
-                              message: 'Switched back to auto-generated dynamic UPI QR.',
-                              type: 'info',
-                            });
-                          }}
-                          className="px-3.5 py-2 border border-slate-200 bg-white hover:bg-slate-100 text-slate-700 text-xs font-bold rounded-xl cursor-pointer transition-colors"
-                        >
-                          Use Dynamic QR
-                        </button>
-                      )}
-                    </div>
-                  </div>
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div>
                     <label className="block text-xs font-semibold text-slate-700 mb-1">
-                      UPI VPA ID
+                      UPI VPA ID (Virtual Payment Address)
                     </label>
                     <input
                       type="text"
@@ -4969,19 +4882,25 @@ export const AdminView: React.FC = () => {
                       placeholder="e.g. restaurant@okaxis"
                       className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-900 font-mono font-bold"
                     />
+                    <span className="text-[10px] text-slate-400 mt-1 block">
+                      Used for payment accounting and digital receipt references.
+                    </span>
                   </div>
 
                   <div>
                     <label className="block text-xs font-semibold text-slate-700 mb-1">
-                      UPI Payee Name
+                      UPI Payee / Business Name
                     </label>
                     <input
                       type="text"
                       value={settings.upiName}
                       onChange={(e) => updateSettings({ upiName: e.target.value })}
                       placeholder="e.g. Vaa Nanba Restaurant"
-                      className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-900"
+                      className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-900 font-semibold"
                     />
+                    <span className="text-[10px] text-slate-400 mt-1 block">
+                      Official merchant or registered business name.
+                    </span>
                   </div>
                 </div>
               </div>

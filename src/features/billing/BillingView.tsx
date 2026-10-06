@@ -7,7 +7,6 @@ import {
   Users,
   ChevronDown,
   Banknote,
-  QrCode,
   Percent,
   X,
   LogOut,
@@ -29,8 +28,11 @@ import {
   CheckCircle2,
   Phone,
   AlertTriangle,
+  Wallet,
+  Smartphone,
 } from 'lucide-react';
 import { Badge } from '../../components/common/Badge';
+import { BrandLogo } from '../../components/common/BrandLogo';
 
 export const BillingView: React.FC = () => {
   const {
@@ -97,8 +99,17 @@ export const BillingView: React.FC = () => {
   const [directSplitUpiAmount, setDirectSplitUpiAmount] = useState<number>(0);
   const [directSplitCashReceived, setDirectSplitCashReceived] = useState<number>(0);
 
-  // Cash modal state
+  // Cash & UPI modal states
   const [cashReceived, setCashReceived] = useState<number>(0);
+  const [upiReceived, setUpiReceived] = useState<number>(0);
+  const [upiTxnRef, setUpiTxnRef] = useState<string>('');
+
+  // Direct Counter Bill Modals & state
+  const [showDirectCashModal, setShowDirectCashModal] = useState(false);
+  const [showDirectUpiModal, setShowDirectUpiModal] = useState(false);
+  const [directCashReceived, setDirectCashReceived] = useState<number>(0);
+  const [directUpiReceived, setDirectUpiReceived] = useState<number>(0);
+  const [directUpiTxnRef, setDirectUpiTxnRef] = useState<string>('');
 
   // Split Cash & UPI state
   const [splitCashAmount, setSplitCashAmount] = useState<number>(0);
@@ -871,13 +882,12 @@ export const BillingView: React.FC = () => {
       {/* Top Header */}
       <header className="bg-[#0B3B24] text-white px-4 sm:px-6 py-3.5 flex items-center justify-between border-b border-emerald-900/60 shadow-md sticky top-0 z-30">
         <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-xl bg-emerald-500/20 border border-emerald-500/40 flex items-center justify-center text-emerald-400 overflow-hidden shrink-0">
-            {settings.logoUrl ? (
-              <img src={settings.logoUrl} alt="Logo" className="w-full h-full object-cover" />
-            ) : (
-              <Sprout className="w-6 h-6" />
-            )}
-          </div>
+          <BrandLogo
+            logoUrl={settings.logoUrl}
+            alt={settings.restaurantName || 'Logo'}
+            className="w-10 h-10 rounded-xl bg-emerald-500/20 border border-emerald-500/40 flex items-center justify-center text-emerald-400 overflow-hidden shrink-0 shadow-xs"
+            fallbackIcon={<Sprout className="w-6 h-6 text-emerald-400" />}
+          />
           <div>
             <div className="flex items-center gap-2">
               <h1 className="text-base sm:text-lg font-black tracking-wide text-white">
@@ -1431,10 +1441,14 @@ export const BillingView: React.FC = () => {
                   <button
                     type="button"
                     disabled={computedTotal <= 0}
-                    onClick={() => setShowUpiModal(true)}
+                    onClick={() => {
+                      setUpiReceived(computedTotal);
+                      setUpiTxnRef('');
+                      setShowUpiModal(true);
+                    }}
                     className="py-3 px-3 rounded-2xl bg-blue-600 hover:bg-blue-500 disabled:opacity-50 text-white font-bold text-xs flex items-center justify-center gap-2 shadow-sm transition-all active:scale-98 cursor-pointer"
                   >
-                    <QrCode className="w-4 h-4" />
+                    <Smartphone className="w-4 h-4" />
                     <span>Pay UPI</span>
                   </button>
 
@@ -1654,16 +1668,19 @@ export const BillingView: React.FC = () => {
         </div>
       )}
 
-      {/* ================= UPI / QR MODAL ================= */}
+      {/* ================= UPI PAYMENT SETTLEMENT MODAL (NO QR) ================= */}
       {showUpiModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs animate-in fade-in duration-150">
-          <div className="bg-white rounded-3xl max-w-sm w-full p-6 shadow-2xl border border-slate-200 animate-in zoom-in-95 space-y-4 text-center">
+          <div className="bg-white rounded-3xl max-w-sm w-full p-6 shadow-2xl border border-slate-200 animate-in zoom-in-95 space-y-4">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
                 <div className="w-8 h-8 rounded-xl bg-blue-100 text-blue-700 flex items-center justify-center font-bold">
-                  <QrCode className="w-5 h-5" />
+                  <Smartphone className="w-5 h-5" />
                 </div>
-                <h3 className="text-sm font-bold text-slate-900">UPI Instant Payment</h3>
+                <div>
+                  <h3 className="text-sm font-bold text-slate-900">UPI Payment Settlement</h3>
+                  <p className="text-[11px] text-slate-500">Google Pay • PhonePe • Paytm • BHIM</p>
+                </div>
               </div>
               <button
                 onClick={() => setShowUpiModal(false)}
@@ -1673,30 +1690,61 @@ export const BillingView: React.FC = () => {
               </button>
             </div>
 
-            <div className="bg-slate-50 p-4 rounded-2xl border border-slate-200 flex flex-col items-center">
-              {/* QR Display */}
-              <div className="p-3 bg-white rounded-2xl shadow-sm border border-slate-200/90 max-w-[220px] w-full flex items-center justify-center">
-                <img
-                  src={
-                    settings.upiQrImage ||
-                    `https://api.qrserver.com/v1/create-qr-code/?size=220x220&data=${encodeURIComponent(
-                      `upi://pay?pa=${settings.upiId || 'vaananba@upi'}&pn=${encodeURIComponent(
-                        settings.upiName || settings.restaurantName
-                      )}&am=${computedTotal}&cu=INR`
-                    )}`
-                  }
-                  alt="UPI QR Code"
-                  className="w-44 h-44 object-contain rounded-xl"
-                />
-              </div>
-              <div className="mt-3 space-y-1">
-                <p className="text-base font-black text-slate-900">{formatINR(computedTotal)}</p>
-                <p className="text-xs font-bold text-slate-800">{settings.upiName || settings.restaurantName}</p>
-                <p className="text-[11px] text-slate-500 font-mono">UPI ID: {settings.upiId || 'vaananba@upi'}</p>
-              </div>
+            <div className="bg-blue-50 p-4 rounded-2xl border border-blue-200 text-center">
+              <p className="text-xs font-bold text-blue-800">Total Bill Amount</p>
+              <p className="text-2xl font-black text-blue-950 mt-0.5">{formatINR(computedTotal)}</p>
+              {settings.upiId && (
+                <p className="text-[11px] text-blue-700 mt-1 font-mono font-medium">
+                  UPI VPA: {settings.upiId} ({settings.upiName || settings.restaurantName})
+                </p>
+              )}
             </div>
 
-            <div className="flex gap-2">
+            <div>
+              <label className="block text-xs font-bold text-slate-700 mb-1">
+                UPI Amount Received (₹)
+              </label>
+              <input
+                type="number"
+                value={upiReceived || ''}
+                onChange={(e) => setUpiReceived(Number(e.target.value) || 0)}
+                placeholder="Enter amount"
+                className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-base font-bold text-slate-900"
+              />
+            </div>
+
+            {/* Quick Currency Presets */}
+            <div className="grid grid-cols-2 gap-1.5">
+              <button
+                type="button"
+                onClick={() => setUpiReceived(computedTotal)}
+                className="py-1.5 px-2 rounded-lg bg-blue-100 hover:bg-blue-200 text-blue-800 text-xs font-bold transition-colors cursor-pointer text-center"
+              >
+                Exact Amount: {formatINR(computedTotal)}
+              </button>
+              <button
+                type="button"
+                onClick={() => setUpiTxnRef(`UPI-${Date.now().toString().slice(-6)}`)}
+                className="py-1.5 px-2 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold transition-colors cursor-pointer text-center truncate"
+              >
+                Auto Reference ID
+              </button>
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">
+                UPI Reference / UTR Number (Optional)
+              </label>
+              <input
+                type="text"
+                value={upiTxnRef}
+                onChange={(e) => setUpiTxnRef(e.target.value)}
+                placeholder="e.g. 12-digit UTR or App Txn ID"
+                className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-mono font-medium text-slate-800"
+              />
+            </div>
+
+            <div className="pt-2 flex gap-2">
               <button
                 type="button"
                 onClick={() => setShowUpiModal(false)}
@@ -1706,14 +1754,15 @@ export const BillingView: React.FC = () => {
               </button>
               <button
                 type="button"
+                disabled={upiReceived < computedTotal}
                 onClick={() =>
                   handlePay('UPI', {
-                    upiTxnId: `UPI-${Date.now().toString().slice(-6)}`,
+                    upiTxnId: upiTxnRef.trim() || `UPI-${Date.now().toString().slice(-6)}`,
                   })
                 }
-                className="flex-1 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-bold text-xs cursor-pointer shadow-sm"
+                className="flex-1 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-500 disabled:opacity-50 text-white font-bold text-xs cursor-pointer shadow-sm"
               >
-                Verify &amp; Settle
+                Complete Payment
               </button>
             </div>
           </div>
@@ -1800,7 +1849,7 @@ export const BillingView: React.FC = () => {
               {/* UPI Portion */}
               <div className="p-3 bg-blue-50/70 border border-blue-200 rounded-2xl space-y-2">
                 <label className="block text-xs font-bold text-blue-900 flex items-center gap-1.5">
-                  <QrCode className="w-3.5 h-3.5 text-blue-600" />
+                  <Smartphone className="w-3.5 h-3.5 text-blue-600" />
                   UPI Portion (₹)
                 </label>
                 <input
@@ -2704,10 +2753,14 @@ export const BillingView: React.FC = () => {
                 <button
                   type="button"
                   disabled={directItems.length === 0}
-                  onClick={() => handleCreateAndSettleDirect('UPI')}
+                  onClick={() => {
+                    setDirectUpiReceived(directTotal);
+                    setDirectUpiTxnRef('');
+                    setShowDirectUpiModal(true);
+                  }}
                   className="flex-1 sm:flex-initial px-3.5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-500 disabled:opacity-50 text-white font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer shadow-sm"
                 >
-                  <QrCode className="w-4 h-4" />
+                  <Smartphone className="w-4 h-4" />
                   UPI Settle
                 </button>
                 <button
@@ -2808,7 +2861,7 @@ export const BillingView: React.FC = () => {
 
               <div className="p-3 bg-blue-50/70 border border-blue-200 rounded-2xl space-y-2">
                 <label className="block text-xs font-bold text-blue-900 flex items-center gap-1.5">
-                  <QrCode className="w-3.5 h-3.5 text-blue-600" />
+                  <Smartphone className="w-3.5 h-3.5 text-blue-600" />
                   UPI Portion (₹)
                 </label>
                 <input
@@ -2822,7 +2875,7 @@ export const BillingView: React.FC = () => {
                   className="w-full px-3 py-2 bg-white border border-blue-300 rounded-xl text-sm font-bold text-slate-900"
                 />
                 <div className="text-[10px] text-slate-500 font-medium pt-1">
-                  Customer scans for <strong className="text-blue-700 font-bold">{formatINR(directSplitUpiAmount)}</strong>
+                  UPI settlement for <strong className="text-blue-700 font-bold">{formatINR(directSplitUpiAmount)}</strong>
                 </div>
               </div>
             </div>
@@ -2868,6 +2921,107 @@ export const BillingView: React.FC = () => {
                 className="flex-1 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-white font-bold text-xs cursor-pointer shadow-sm"
               >
                 Complete Split Payment
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ================= DIRECT BILL UPI SETTLEMENT MODAL (NO QR) ================= */}
+      {showDirectUpiModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs animate-in fade-in duration-150">
+          <div className="bg-white rounded-3xl max-w-sm w-full p-6 shadow-2xl border border-slate-200 animate-in zoom-in-95 space-y-4">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <div className="w-8 h-8 rounded-xl bg-blue-100 text-blue-700 flex items-center justify-center font-bold">
+                  <Smartphone className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 className="text-sm font-bold text-slate-900">Direct Bill UPI Settle</h3>
+                  <p className="text-[11px] text-slate-500">Walk-in / Takeaway counter settlement</p>
+                </div>
+              </div>
+              <button
+                onClick={() => setShowDirectUpiModal(false)}
+                className="p-1 text-slate-400 hover:text-slate-600 rounded-lg cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="bg-blue-50 p-4 rounded-2xl border border-blue-200 text-center">
+              <p className="text-xs font-bold text-blue-800">Total Bill Amount</p>
+              <p className="text-2xl font-black text-blue-950 mt-0.5">{formatINR(directTotal)}</p>
+              {settings.upiId && (
+                <p className="text-[11px] text-blue-700 mt-1 font-mono font-medium">
+                  UPI VPA: {settings.upiId} ({settings.upiName || settings.restaurantName})
+                </p>
+              )}
+            </div>
+
+            <div>
+              <label className="block text-xs font-bold text-slate-700 mb-1">
+                UPI Amount Received (₹)
+              </label>
+              <input
+                type="number"
+                value={directUpiReceived || ''}
+                onChange={(e) => setDirectUpiReceived(Number(e.target.value) || 0)}
+                placeholder="Enter amount"
+                className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-base font-bold text-slate-900"
+              />
+            </div>
+
+            <div className="grid grid-cols-2 gap-1.5">
+              <button
+                type="button"
+                onClick={() => setDirectUpiReceived(directTotal)}
+                className="py-1.5 px-2 rounded-lg bg-blue-100 hover:bg-blue-200 text-blue-800 text-xs font-bold transition-colors cursor-pointer text-center"
+              >
+                Exact: {formatINR(directTotal)}
+              </button>
+              <button
+                type="button"
+                onClick={() => setDirectUpiTxnRef(`UPI-${Date.now().toString().slice(-6)}`)}
+                className="py-1.5 px-2 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold transition-colors cursor-pointer text-center truncate"
+              >
+                Auto Ref ID
+              </button>
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">
+                UPI Reference / UTR Number (Optional)
+              </label>
+              <input
+                type="text"
+                value={directUpiTxnRef}
+                onChange={(e) => setDirectUpiTxnRef(e.target.value)}
+                placeholder="e.g. 12-digit UTR or App Txn ID"
+                className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-mono font-medium text-slate-800"
+              />
+            </div>
+
+            <div className="pt-2 flex gap-2">
+              <button
+                type="button"
+                onClick={() => setShowDirectUpiModal(false)}
+                className="flex-1 py-2.5 rounded-xl border border-slate-200 text-slate-700 font-bold text-xs cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={directUpiReceived < directTotal}
+                onClick={() => {
+                  setShowDirectUpiModal(false);
+                  handleCreateAndSettleDirect('UPI', {
+                    upiTxnId: directUpiTxnRef.trim() || `UPI-${Date.now().toString().slice(-6)}`,
+                  });
+                }}
+                className="flex-1 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-500 disabled:opacity-50 text-white font-bold text-xs cursor-pointer shadow-sm"
+              >
+                Complete Payment
               </button>
             </div>
           </div>

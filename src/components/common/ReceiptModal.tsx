@@ -4,6 +4,7 @@ import { useRestaurant } from '../../context/RestaurantContext';
 import { formatINR, formatTimeFromIso } from '../../lib/formatters';
 import { Printer, X } from 'lucide-react';
 import { Button } from './Button';
+import { BrandLogo } from './BrandLogo';
 
 interface ReceiptModalProps {
   bill: Bill;
@@ -75,15 +76,16 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({ bill, isOpen, onClos
           <div id="printable-receipt" className="font-mono text-xs leading-relaxed text-slate-900">
             {/* Restaurant Details */}
             <div className="text-center pb-3 border-b border-dashed border-slate-300">
-              {settings.logoUrl && (
+              {settings.logoUrl ? (
                 <div className="flex justify-center mb-1.5">
-                  <img
-                    src={settings.logoUrl}
+                  <BrandLogo
+                    logoUrl={settings.logoUrl}
                     alt="Logo"
-                    className="h-10 w-auto max-w-[140px] object-contain"
+                    className="h-10 w-auto max-w-[140px] flex items-center justify-center overflow-hidden"
+                    imgClassName="h-10 w-auto max-w-[140px] object-contain"
                   />
                 </div>
-              )}
+              ) : null}
               <h2 className="text-base font-bold uppercase tracking-wider text-slate-900">
                 {settings.restaurantName}
               </h2>

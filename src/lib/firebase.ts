@@ -24,13 +24,11 @@ signInAnonymously(auth).catch(() => {});
 // Test connection on boot as required by Firebase integration standards
 export async function testFirestoreConnection() {
   try {
-    const timeoutPromise = new Promise((_, reject) =>
-      setTimeout(() => reject(new Error('connection timeout')), 3000)
+    const fetchDocPromise = getDocFromServer(doc(db, 'test', 'connection')).catch(() => null);
+    const timeoutPromise = new Promise((resolve) =>
+      setTimeout(() => resolve(null), 2500)
     );
-    await Promise.race([
-      getDocFromServer(doc(db, 'test', 'connection')),
-      timeoutPromise,
-    ]);
+    await Promise.race([fetchDocPromise, timeoutPromise]);
   } catch {
     // Graceful offline fallback
   }
