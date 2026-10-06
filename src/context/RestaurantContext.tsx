@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
+import React, { createContext, useContext, useState, useEffect, useCallback, useRef } from 'react';
 import {
   User,
   UserRole,
@@ -211,6 +211,25 @@ const STORAGE_KEYS = {
 const RestaurantContext = createContext<RestaurantContextType | undefined>(undefined);
 
 export const RestaurantProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  // One-time fresh test environment preparation: clear any lingering test orders so user has a clean slate
+  if (typeof window !== 'undefined') {
+    const FRESH_TEST_KEY = 'vaa_nanba_fresh_ready_v10';
+    if (!localStorage.getItem(FRESH_TEST_KEY)) {
+      localStorage.setItem(FRESH_TEST_KEY, 'ready');
+      localStorage.removeItem(STORAGE_KEYS.ORDERS);
+      localStorage.removeItem(STORAGE_KEYS.BILLS);
+      localStorage.removeItem(STORAGE_KEYS.PAYMENTS);
+      localStorage.removeItem(STORAGE_KEYS.CANCELLATIONS);
+      localStorage.removeItem(STORAGE_KEYS.CONSUMPTIONS);
+      localStorage.removeItem(STORAGE_KEYS.EXPENSES);
+      localStorage.removeItem(STORAGE_KEYS.CARTS);
+      localStorage.removeItem(STORAGE_KEYS.CART_INSTRUCTIONS);
+      localStorage.setItem(STORAGE_KEYS.TABLES, JSON.stringify(INITIAL_TABLES));
+      localStorage.setItem(STORAGE_KEYS.MENU, JSON.stringify(INITIAL_MENU));
+      localStorage.setItem(STORAGE_KEYS.STOCK, JSON.stringify(INITIAL_STOCK));
+    }
+  }
+
   const [currentUser, setCurrentUserState] = useState<User | null>(() => {
     try {
       const stored = localStorage.getItem(STORAGE_KEYS.USER);
@@ -395,7 +414,22 @@ export const RestaurantProvider: React.FC<{ children: React.ReactNode }> = ({ ch
     setToasts((prev) => prev.filter((t) => t.id !== id));
   }, []);
 
-  // Real-time synchronization with Firebase Cloud Firestore
+  // Sound and user refs for listener callbacks without re-triggering subscription loops
+  const soundAlertsRef = useRef(settings.soundAlerts);
+  useEffect(() => {
+    soundAlertsRef.current = settings.soundAlerts;
+  }, [settings.soundAlerts]);
+
+  const currentUserRef = useRef(currentUser);
+  useEffect(() => {
+    currentUserRef.current = currentUser;
+  }, [currentUser]);
+
+  const hasSeededTablesRef = useRef(false);
+  const hasSeededStaffRef = useRef(false);
+  const prevOrdersMapRef = useRef<Map<string, Order>>(new Map());
+
+  // Real-time synchronization with Firebase Cloud Firestore (runs once on mount)
   useEffect(() => {
     let isSubscribed = true;
 
@@ -404,48 +438,41 @@ export const RestaurantProvider: React.FC<{ children: React.ReactNode }> = ({ ch
       'orders',
       (remoteOrders) => {
         if (!isSubscribed) return;
-        setOrders((prev) => {
-          // Detect incoming remote order for chime & alert
-          const prevMap = new Map(prev.map((o) => [o.id, o]));
-          const newlyAdded = remoteOrders.filter(
-            (o) => !prevMap.has(o.id) && o.createdBy !== currentUser?.name
-          );
-          if (newlyAdded.length > 0 && prev.length > 0) {
-            newlyAdded.forEach((o) => {
-              if (settings.soundAlerts) soundService.playOrderChime();
-              addToast({
-                title: `New Order #${o.orderNumber}`,
-                message: `${o.tableName} sent items to Kitchen`,
-                type: 'info',
-              });
+        const prevMap = prevOrdersMapRef.current;
+        const newlyAdded = remoteOrders.filter(
+          (o) => !prevMap.has(o.id) && o.createdBy !== currentUserRef.current?.name
+        );
+        if (newlyAdded.length > 0 && prevMap.size > 0) {
+          newlyAdded.forEach((o) => {
+            if (soundAlertsRef.current) soundService.playOrderChime();
+            addToast({
+              title: `New Order #${o.orderNumber}`,
+              message: `${o.tableName} sent items to Kitchen`,
+              type: 'info',
+            });
+          });
+        }
+        // Detect order ready status update
+        remoteOrders.forEach((ro) => {
+          const oldOrder = prevMap.get(ro.id);
+          if (oldOrder && oldOrder.status !== 'Ready' && ro.status === 'Ready') {
+            if (soundAlertsRef.current) soundService.playSuccess();
+            addToast({
+              title: `Order #${ro.orderNumber} Ready!`,
+              message: `${ro.tableName} is ready to be served.`,
+              type: 'success',
             });
           }
-          // Detect order ready status update
-          remoteOrders.forEach((ro) => {
-            const oldOrder = prevMap.get(ro.id);
-            if (oldOrder && oldOrder.status !== 'Ready' && ro.status === 'Ready') {
-              if (settings.soundAlerts) soundService.playSuccess();
-              addToast({
-                title: `Order #${ro.orderNumber} Ready!`,
-                message: `${ro.tableName} is ready to be served.`,
-                type: 'success',
-              });
-            }
-          });
-
-          // Merge local and remote so newly created local orders are never lost
-          const mergedMap = new Map<string, Order>();
-          prev.forEach((o) => mergedMap.set(o.id, { ...o, items: o.items || [] }));
-          remoteOrders.forEach((ro) => {
-            const existing = mergedMap.get(ro.id);
-            mergedMap.set(ro.id, {
-              ...existing,
-              ...ro,
-              items: (ro.items && ro.items.length > 0) ? ro.items : (existing?.items || []),
-            });
-          });
-          return Array.from(mergedMap.values()).sort((a, b) => (b.orderNumber || 0) - (a.orderNumber || 0));
         });
+
+        // Update local map reference and state directly from Firestore single source of truth
+        const newMap = new Map<string, Order>();
+        remoteOrders.forEach((o) => newMap.set(o.id, o));
+        prevOrdersMapRef.current = newMap;
+
+        const sorted = [...remoteOrders].sort((a, b) => (b.orderNumber || 0) - (a.orderNumber || 0));
+        setOrders(sorted);
+        localStorage.setItem(STORAGE_KEYS.ORDERS, JSON.stringify(sorted));
         setFirestoreStatus('connected');
       },
       () => setFirestoreStatus('error')
@@ -456,28 +483,14 @@ export const RestaurantProvider: React.FC<{ children: React.ReactNode }> = ({ ch
       'tables',
       (remoteTables) => {
         if (!isSubscribed) return;
-        if (remoteTables.length === 0) {
-          // Initialize default 12 tables in Firestore
+        if (remoteTables.length > 0) {
+          const sorted = [...remoteTables].sort((a, b) => a.number - b.number);
+          setTables(sorted);
+          localStorage.setItem(STORAGE_KEYS.TABLES, JSON.stringify(sorted));
+        } else if (!hasSeededTablesRef.current) {
+          hasSeededTablesRef.current = true;
           batchSaveDocuments('tables', INITIAL_TABLES);
           setTables(INITIAL_TABLES);
-        } else {
-          setTables((prev) => {
-            const prevMap = new Map(prev.map((t) => [t.id, t]));
-            const merged = remoteTables.map((rt) => {
-              const local = prevMap.get(rt.id);
-              if (local && local.parties && local.parties.length > 0 && (!rt.parties || rt.parties.length === 0)) {
-                return {
-                  ...rt,
-                  status: local.status,
-                  currentGuests: local.currentGuests,
-                  currentBillId: local.currentBillId,
-                  parties: local.parties,
-                };
-              }
-              return rt;
-            });
-            return merged.sort((a, b) => a.number - b.number);
-          });
         }
       }
     );
@@ -487,40 +500,8 @@ export const RestaurantProvider: React.FC<{ children: React.ReactNode }> = ({ ch
       'bills',
       (remoteBills) => {
         if (!isSubscribed) return;
-        setBills((prev) => {
-          const mergedMap = new Map<string, Bill>();
-          remoteBills.forEach((b) => {
-            mergedMap.set(b.id, {
-              ...b,
-              orderIds: b.orderIds || [],
-              subtotal: Number(b.subtotal) || 0,
-              total: Number(b.total) || 0,
-            });
-          });
-          prev.forEach((lb) => {
-            const remote = mergedMap.get(lb.id);
-            if (!remote) {
-              mergedMap.set(lb.id, lb);
-            } else if (lb.status === 'Open') {
-              // If local has orders or subtotal and remote has 0, keep local data
-              const localSubtotal = Number(lb.subtotal) || 0;
-              const remoteSubtotal = Number(remote.subtotal) || 0;
-              const localOrderCount = (lb.orderIds || []).length;
-              const remoteOrderCount = (remote.orderIds || []).length;
-
-              if (localSubtotal > remoteSubtotal || localOrderCount > remoteOrderCount) {
-                mergedMap.set(lb.id, {
-                  ...remote,
-                  ...lb,
-                  orderIds: Array.from(new Set([...(remote.orderIds || []), ...(lb.orderIds || [])])),
-                  subtotal: Math.max(localSubtotal, remoteSubtotal),
-                  total: Math.max(Number(lb.total) || 0, Number(remote.total) || 0),
-                });
-              }
-            }
-          });
-          return Array.from(mergedMap.values());
-        });
+        setBills(remoteBills);
+        localStorage.setItem(STORAGE_KEYS.BILLS, JSON.stringify(remoteBills));
       }
     );
 
@@ -530,6 +511,7 @@ export const RestaurantProvider: React.FC<{ children: React.ReactNode }> = ({ ch
       (remoteStock) => {
         if (!isSubscribed) return;
         setStock(remoteStock);
+        localStorage.setItem(STORAGE_KEYS.STOCK, JSON.stringify(remoteStock));
       }
     );
 
@@ -539,6 +521,7 @@ export const RestaurantProvider: React.FC<{ children: React.ReactNode }> = ({ ch
       (remoteMenu) => {
         if (!isSubscribed) return;
         setMenu(remoteMenu);
+        localStorage.setItem(STORAGE_KEYS.MENU, JSON.stringify(remoteMenu));
       }
     );
 
@@ -547,11 +530,13 @@ export const RestaurantProvider: React.FC<{ children: React.ReactNode }> = ({ ch
       'staff',
       (remoteStaff) => {
         if (!isSubscribed) return;
-        if (remoteStaff.length === 0) {
+        if (remoteStaff.length > 0) {
+          setStaff(remoteStaff);
+          localStorage.setItem(STORAGE_KEYS.STAFF, JSON.stringify(remoteStaff));
+        } else if (!hasSeededStaffRef.current) {
+          hasSeededStaffRef.current = true;
           batchSaveDocuments('staff', INITIAL_STAFF);
           setStaff(INITIAL_STAFF);
-        } else {
-          setStaff(remoteStaff);
         }
       }
     );
@@ -561,7 +546,9 @@ export const RestaurantProvider: React.FC<{ children: React.ReactNode }> = ({ ch
       'payments',
       (remotePayments) => {
         if (!isSubscribed) return;
-        setPayments(remotePayments.sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime()));
+        const sorted = [...remotePayments].sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime());
+        setPayments(sorted);
+        localStorage.setItem(STORAGE_KEYS.PAYMENTS, JSON.stringify(sorted));
       }
     );
 
@@ -570,7 +557,9 @@ export const RestaurantProvider: React.FC<{ children: React.ReactNode }> = ({ ch
       'expenses',
       (remoteExpenses) => {
         if (!isSubscribed) return;
-        setExpenses(remoteExpenses.sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime()));
+        const sorted = [...remoteExpenses].sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
+        setExpenses(sorted);
+        localStorage.setItem(STORAGE_KEYS.EXPENSES, JSON.stringify(sorted));
       }
     );
 
@@ -579,7 +568,9 @@ export const RestaurantProvider: React.FC<{ children: React.ReactNode }> = ({ ch
       'restockRecords',
       (remoteRestock) => {
         if (!isSubscribed) return;
-        setRestockRecords(remoteRestock.sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime()));
+        const sorted = [...remoteRestock].sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime());
+        setRestockRecords(sorted);
+        localStorage.setItem(STORAGE_KEYS.RESTOCK, JSON.stringify(sorted));
       }
     );
 
@@ -589,7 +580,9 @@ export const RestaurantProvider: React.FC<{ children: React.ReactNode }> = ({ ch
       (remoteActs) => {
         if (!isSubscribed) return;
         if (remoteActs.length > 0) {
-          setActivities(remoteActs.sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime()));
+          const sorted = [...remoteActs].sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime());
+          setActivities(sorted);
+          localStorage.setItem(STORAGE_KEYS.ACTIVITIES, JSON.stringify(sorted));
         }
       }
     );
@@ -599,11 +592,24 @@ export const RestaurantProvider: React.FC<{ children: React.ReactNode }> = ({ ch
       'consumptions',
       (remoteConsumptions) => {
         if (!isSubscribed) return;
-        setConsumptions(remoteConsumptions.sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime()));
+        const sorted = [...remoteConsumptions].sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime());
+        setConsumptions(sorted);
+        localStorage.setItem(STORAGE_KEYS.CONSUMPTIONS, JSON.stringify(sorted));
       }
     );
 
-    // 12. Settings document listener
+    // 12. Cancellations collection listener (real-time sync for order voiding)
+    const unsubCancellations = subscribeCollection<OrderCancellation>(
+      'cancellations',
+      (remoteCancs) => {
+        if (!isSubscribed) return;
+        const sorted = [...remoteCancs].sort((a, b) => new Date(b.cancelledAt).getTime() - new Date(a.cancelledAt).getTime());
+        setCancellations(sorted);
+        localStorage.setItem(STORAGE_KEYS.CANCELLATIONS, JSON.stringify(sorted));
+      }
+    );
+
+    // 13. Settings document listener
     const unsubSettings = subscribeDocument<RestaurantSettings>(
       'settings',
       'general',
@@ -617,14 +623,129 @@ export const RestaurantProvider: React.FC<{ children: React.ReactNode }> = ({ ch
             logoUrl: remoteSettings.logoUrl !== undefined ? remoteSettings.logoUrl : prev.logoUrl,
             upiQrImage: remoteSettings.upiQrImage !== undefined ? remoteSettings.upiQrImage : prev.upiQrImage,
           }));
-        } else {
-          saveDocument('settings', 'general', INITIAL_SETTINGS as unknown as Record<string, unknown>);
         }
       }
     );
 
+    // 14. Server API multi-device fallback sync loop (syncs across laptops every 1.2s)
+    let syncTimer: any = null;
+    let lastServerVersion = 0;
+
+    const pollServerSync = async () => {
+      try {
+        const res = await fetch('/api/sync');
+        if (res.ok) {
+          const contentType = res.headers.get('content-type');
+          if (contentType && contentType.includes('application/json')) {
+            const data = await res.json();
+            if (data.version && data.version > lastServerVersion) {
+              lastServerVersion = data.version;
+
+              // Check for new orders or status updates from other devices
+              if (Array.isArray(data.orders)) {
+                const prevMap = prevOrdersMapRef.current;
+                const newlyAdded = data.orders.filter(
+                  (o: Order) => !prevMap.has(o.id) && o.createdBy !== currentUserRef.current?.name
+                );
+                if (newlyAdded.length > 0 && prevMap.size > 0) {
+                  newlyAdded.forEach((o: Order) => {
+                    if (soundAlertsRef.current) soundService.playOrderChime();
+                    addToast({
+                      title: `New Order #${o.orderNumber}`,
+                      message: `${o.tableName} sent items to Kitchen`,
+                      type: 'info',
+                    });
+                  });
+                }
+                // Check if any order changed to Ready
+                data.orders.forEach((ro: Order) => {
+                  const oldOrder = prevMap.get(ro.id);
+                  if (oldOrder && oldOrder.status !== 'Ready' && ro.status === 'Ready') {
+                    if (soundAlertsRef.current) soundService.playSuccess();
+                    addToast({
+                      title: `Order #${ro.orderNumber} Ready!`,
+                      message: `${ro.tableName} is ready to be served.`,
+                      type: 'success',
+                    });
+                  }
+                });
+
+                const newMap = new Map<string, Order>();
+                data.orders.forEach((o: Order) => newMap.set(o.id, o));
+                prevOrdersMapRef.current = newMap;
+
+                const sorted = [...data.orders].sort(
+                  (a, b) => (b.orderNumber || 0) - (a.orderNumber || 0)
+                );
+                setOrders(sorted);
+                localStorage.setItem(STORAGE_KEYS.ORDERS, JSON.stringify(sorted));
+              }
+
+              if (Array.isArray(data.bills)) {
+                setBills(data.bills);
+                localStorage.setItem(STORAGE_KEYS.BILLS, JSON.stringify(data.bills));
+              }
+              if (Array.isArray(data.tables) && data.tables.length > 0) {
+                const sorted = [...data.tables].sort((a, b) => a.number - b.number);
+                setTables(sorted);
+                localStorage.setItem(STORAGE_KEYS.TABLES, JSON.stringify(sorted));
+              }
+              if (Array.isArray(data.payments)) {
+                const sorted = [...data.payments].sort(
+                  (a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime()
+                );
+                setPayments(sorted);
+                localStorage.setItem(STORAGE_KEYS.PAYMENTS, JSON.stringify(sorted));
+              }
+              if (Array.isArray(data.stock) && data.stock.length > 0) {
+                setStock(data.stock);
+                localStorage.setItem(STORAGE_KEYS.STOCK, JSON.stringify(data.stock));
+              }
+              if (Array.isArray(data.menu) && data.menu.length > 0) {
+                setMenu(data.menu);
+                localStorage.setItem(STORAGE_KEYS.MENU, JSON.stringify(data.menu));
+              }
+              if (Array.isArray(data.staff) && data.staff.length > 0) {
+                setStaff(data.staff);
+                localStorage.setItem(STORAGE_KEYS.STAFF, JSON.stringify(data.staff));
+              }
+              if (Array.isArray(data.expenses)) {
+                setExpenses(data.expenses);
+                localStorage.setItem(STORAGE_KEYS.EXPENSES, JSON.stringify(data.expenses));
+              }
+              if (Array.isArray(data.cancellations)) {
+                setCancellations(data.cancellations);
+                localStorage.setItem(STORAGE_KEYS.CANCELLATIONS, JSON.stringify(data.cancellations));
+              }
+              if (Array.isArray(data.consumptions)) {
+                setConsumptions(data.consumptions);
+                localStorage.setItem(STORAGE_KEYS.CONSUMPTIONS, JSON.stringify(data.consumptions));
+              }
+              if (Array.isArray(data.restockRecords)) {
+                setRestockRecords(data.restockRecords);
+                localStorage.setItem(STORAGE_KEYS.RESTOCK, JSON.stringify(data.restockRecords));
+              }
+              if (data.settings) {
+                setSettings((prev) => ({ ...prev, ...data.settings }));
+                localStorage.setItem(
+                  STORAGE_KEYS.SETTINGS,
+                  JSON.stringify({ ...settings, ...data.settings })
+                );
+              }
+            }
+          }
+        }
+      } catch {
+        // Dev server or network offline
+      }
+    };
+
+    pollServerSync();
+    syncTimer = setInterval(pollServerSync, 1200);
+
     return () => {
       isSubscribed = false;
+      if (syncTimer) clearInterval(syncTimer);
       unsubOrders();
       unsubTables();
       unsubBills();
@@ -635,9 +756,11 @@ export const RestaurantProvider: React.FC<{ children: React.ReactNode }> = ({ ch
       unsubExpenses();
       unsubRestock();
       unsubActivities();
+      unsubConsumptions();
+      unsubCancellations();
       unsubSettings();
     };
-  }, [addToast, settings.soundAlerts]);
+  }, [addToast]);
 
   // Broadcast channel for multi-tab sync
   useEffect(() => {
@@ -645,7 +768,7 @@ export const RestaurantProvider: React.FC<{ children: React.ReactNode }> = ({ ch
 
     let channel: BroadcastChannel | null = null;
     if ('BroadcastChannel' in window) {
-      channel = new BroadcastChannel('green_leaf_pos_channel_v4');
+      channel = new BroadcastChannel('vaa_nanba_pos_channel_v5');
       channel.onmessage = (event) => {
         const { type, payload } = event.data || {};
         if (type === 'SYNC_ALL' && payload) {
@@ -825,8 +948,15 @@ export const RestaurantProvider: React.FC<{ children: React.ReactNode }> = ({ ch
         if (customPayload?.settings) localStorage.setItem(STORAGE_KEYS.SETTINGS, JSON.stringify(customPayload.settings));
         if (customPayload?.staff) localStorage.setItem(STORAGE_KEYS.STAFF, JSON.stringify(customPayload.staff));
 
+        // Also synchronize to the server state endpoint for instant cross-device delivery
+        fetch('/api/sync', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(customPayload || fullPayload),
+        }).catch(() => {});
+
         if ('BroadcastChannel' in window) {
-          const channel = new BroadcastChannel('green_leaf_pos_channel_v4');
+          const channel = new BroadcastChannel('vaa_nanba_pos_channel_v5');
           channel.postMessage({
             type: 'SYNC_ALL',
             payload: fullPayload,
@@ -3271,26 +3401,32 @@ export const RestaurantProvider: React.FC<{ children: React.ReactNode }> = ({ ch
     batchDeleteDocuments('orders', orders.map((o) => o.id));
     batchDeleteDocuments('bills', bills.map((b) => b.id));
     batchDeleteDocuments('payments', payments.map((p) => p.id));
+    batchDeleteDocuments('cancellations', cancellations.map((c) => c.id));
+    batchDeleteDocuments('consumptions', consumptions.map((c) => c.id));
     batchDeleteDocuments('expenses', expenses.map((e) => e.id));
     batchDeleteDocuments('restockRecords', restockRecords.map((r) => r.id));
     batchDeleteDocuments('stock', stock.map((s) => s.id));
     batchDeleteDocuments('menu', menu.map((m) => m.id));
     batchSaveDocuments('tables', INITIAL_TABLES);
 
+    fetch('/api/reset-orders', { method: 'POST' }).catch(() => {});
+
     setOrders([]);
     setBills([]);
     setPayments([]);
+    setCancellations([]);
+    setConsumptions([]);
     setExpenses([]);
     setRestockRecords([]);
-    setStock([]);
-    setMenu([]);
+    setStock(INITIAL_STOCK);
+    setMenu(INITIAL_MENU);
     setTables(INITIAL_TABLES);
     setActivities([
       {
         id: `act-reset-${Date.now()}`,
         type: 'staff_login',
-        title: 'System Reset',
-        description: 'Clean slate: all orders, stocks, and menu cleared',
+        title: 'POS Ready for Testing',
+        description: 'Clean test slate: all orders & bills cleared, 12 tables reset to Empty',
         timestamp: new Date().toISOString(),
         iconType: 'staff',
       },
@@ -3305,21 +3441,25 @@ export const RestaurantProvider: React.FC<{ children: React.ReactNode }> = ({ ch
       }
     });
 
+    localStorage.setItem(STORAGE_KEYS.TABLES, JSON.stringify(INITIAL_TABLES));
+    localStorage.setItem(STORAGE_KEYS.MENU, JSON.stringify(INITIAL_MENU));
+    localStorage.setItem(STORAGE_KEYS.STOCK, JSON.stringify(INITIAL_STOCK));
+
     broadcastSync({
       orders: [],
       bills: [],
       payments: [],
       expenses: [],
       restockRecords: [],
-      stock: [],
-      menu: [],
+      stock: INITIAL_STOCK,
+      menu: INITIAL_MENU,
       tables: INITIAL_TABLES,
     });
 
     addToast({
-      title: 'Reset Complete',
-      message: 'All dummy orders, stocks, and menu items have been removed.',
-      type: 'info',
+      title: 'POS Ready for Testing',
+      message: 'All order, billing, and expense data cleared. 12 tables reset to Empty. Menu and stock ready for test.',
+      type: 'success',
     });
   }, [orders, bills, payments, expenses, restockRecords, stock, menu, broadcastSync, addToast]);
 

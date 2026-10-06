@@ -30,7 +30,10 @@ export function subscribeCollection<T extends DocumentData>(
         onUpdate(items);
       },
       (error) => {
-        console.warn(`[Firestore] Sync error on collection "${collectionName}":`, error.message);
+        // Silently handle quota exceeded or permission errors to prevent console spam
+        if (error.code !== 'resource-exhausted') {
+          console.warn(`[Firestore] Sync error on collection "${collectionName}":`, error.message);
+        }
         if (onError) onError(error);
       }
     );
@@ -61,7 +64,9 @@ export function subscribeDocument<T extends DocumentData>(
         }
       },
       (error) => {
-        console.warn(`[Firestore] Sync error on document "${collectionName}/${docId}":`, error.message);
+        if (error.code !== 'resource-exhausted') {
+          console.warn(`[Firestore] Sync error on document "${collectionName}/${docId}":`, error.message);
+        }
         if (onError) onError(error);
       }
     );

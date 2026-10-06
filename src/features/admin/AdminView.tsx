@@ -512,97 +512,79 @@ export const AdminView: React.FC = () => {
         }
       }
 
-      // PDF Header Branding Function
-      const addHeader = (reportTitle: string) => {
-        // Dark emerald header box
-        doc.setFillColor(11, 59, 36); // #0B3B24
-        doc.rect(0, 0, 210, 28, 'F');
-
-        // Brand Name
-        doc.setFont('helvetica', 'bold');
-        doc.setFontSize(16);
-        doc.setTextColor(255, 255, 255);
-        doc.text(restaurantTitle.toUpperCase() + ' POS', 14, 12);
-
-        // Subtitle
-        doc.setFontSize(10);
-        doc.setFont('helvetica', 'normal');
-        doc.setTextColor(167, 243, 208); // #A7F3D0 emerald-200
-        doc.text(reportTitle.toUpperCase(), 14, 20);
-
-        // Right side metadata
-        doc.setFontSize(8);
-        doc.setTextColor(255, 255, 255);
-        doc.text(`Timeframe: ${timeframeLabel}`, 196, 11, { align: 'right' });
-        doc.text(
-          `Generated: ${new Date().toLocaleDateString('en-IN')} ${new Date().toLocaleTimeString('en-IN', {
-            hour: '2-digit',
-            minute: '2-digit',
-          })}`,
-          196,
-          17,
-          { align: 'right' }
-        );
-        doc.text(`User: ${currentUserTitle} (${currentRole})`, 196, 23, { align: 'right' });
-
-        // Sub-bar with Restaurant Contact & GST
-        doc.setFillColor(243, 250, 246); // #F3FAF6
-        doc.rect(0, 28, 210, 8, 'F');
-        doc.setFontSize(7.5);
-        doc.setFont('helvetica', 'normal');
-        doc.setTextColor(71, 85, 105);
-        const contactInfo = [
-          settings.phone ? `Phone: ${settings.phone}` : '',
-          settings.address ? `Address: ${settings.address}` : '',
-          settings.gstin ? `GSTIN: ${settings.gstin}` : '',
-        ]
-          .filter(Boolean)
-          .join('  |  ');
-        doc.text(contactInfo || 'Official Restaurant Management Ledger', 14, 33.5);
+      // Formatting helpers for crisp PDF typography without Unicode encoding errors
+      const formatPDFCurrency = (amt: number) => {
+        const rounded = Math.round(amt || 0);
+        return `Rs. ${rounded.toLocaleString('en-IN')}`;
       };
 
-      // Footer helper
-      const addFooter = (docInst: jsPDF) => {
-        const pageCount = (docInst as any).internal.getNumberOfPages();
-        for (let i = 1; i <= pageCount; i++) {
-          docInst.setPage(i);
-          docInst.setFontSize(7.5);
-          docInst.setTextColor(148, 163, 184); // slate-400
-          docInst.text(
-            `${restaurantTitle} POS  •  Confidential Financial Document  •  Page ${i} of ${pageCount}`,
-            105,
-            290,
-            { align: 'center' }
-          );
+      const formatPDFDateTime = (iso?: string) => {
+        if (!iso) return '-';
+        try {
+          const d = new Date(iso);
+          const day = String(d.getDate()).padStart(2, '0');
+          const month = d.toLocaleString('en-US', { month: 'short' });
+          const hours = String(d.getHours()).padStart(2, '0');
+          const mins = String(d.getMinutes()).padStart(2, '0');
+          return `${day} ${month} ${hours}:${mins}`;
+        } catch {
+          return '-';
         }
       };
 
-      let fileName = `Vaa_Nanba_Report_${todayStr}.pdf`;
+      let repName = 'Executive Financial & Sales Audit Report';
+      let fileName = `Vaa_Nanba_Financial_Summary_Report_${todayStr}.pdf`;
 
       if (rType === 'summary') {
+        repName = 'Executive Financial & Sales Audit Report';
         fileName = `Vaa_Nanba_Financial_Summary_Report_${todayStr}.pdf`;
-        addHeader('Executive Summary & Financial P&L Report');
 
-        // Summary metrics cards in table form
+        // Executive KPI summary (Sales is NOT reduced by expenses)
         autoTable(doc, {
-          startY: 40,
+          startY: 36,
+          margin: { left: 12, right: 12, top: 36, bottom: 20 },
           theme: 'grid',
-          head: [['Gross Revenue', 'COGS / Stock Cost', 'Operating Expenses', 'Total Expenses', 'Net Profit', 'Settled Bills']],
+          head: [
+            [
+              'Total Sales Revenue',
+              'GST Collected',
+              'Discounts Granted',
+              'Expenses Logged (Mark)',
+              'Settled Bills',
+            ],
+          ],
           body: [
             [
-              formatINR(grossRevenue),
-              formatINR(totalStockExpenses),
-              formatINR(totalOperatingExpenses),
-              formatINR(totalAllExpenses),
-              formatINR(netProfit),
+              formatPDFCurrency(grossRevenue),
+              formatPDFCurrency(filteredPaidBills.reduce((s, b) => s + (b.taxAmount || 0), 0)),
+              formatPDFCurrency(totalDiscountsGiven),
+              formatPDFCurrency(totalAllExpenses),
               `${filteredPaidBills.length} Bills`,
             ],
           ],
-          headStyles: { fillColor: [16, 185, 129], textColor: [255, 255, 255], fontStyle: 'bold', fontSize: 8, halign: 'center' },
-          bodyStyles: { fontStyle: 'bold', fontSize: 9, halign: 'center', textColor: [15, 23, 42] },
+          headStyles: {
+            fillColor: [16, 185, 129],
+            textColor: [255, 255, 255],
+            fontStyle: 'bold',
+            fontSize: 7.5,
+            halign: 'center',
+          },
+          bodyStyles: {
+            fontStyle: 'bold',
+            fontSize: 8.5,
+            halign: 'center',
+            textColor: [15, 23, 42],
+          },
+          columnStyles: {
+            0: { cellWidth: 38 },
+            1: { cellWidth: 36 },
+            2: { cellWidth: 36 },
+            3: { cellWidth: 42 },
+            4: { cellWidth: 34 },
+          },
         });
 
-        // Itemized settled bills
+        // Itemized settled bills with proportional column widths (Sum = 186mm)
         const tableRows = filteredPaidBills.map((b) => {
           const bOrders = orders.filter((o) => (b.orderIds || []).includes(o.id) || o.billId === b.id);
           const itemsSummary =
@@ -610,38 +592,53 @@ export const AdminView: React.FC = () => {
               .flatMap((o) => (o.items || []).map((i) => `${i.quantity}x ${i.name}`))
               .join(', ') || 'Dine-in Order';
 
-          const timeStr = b.paidAt
-            ? new Date(b.paidAt).toLocaleDateString('en-IN') +
-              ' ' +
-              new Date(b.paidAt).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })
-            : 'Paid';
-
           return [
             `#${b.id.slice(-6).toUpperCase()}`,
             b.tableName || 'Counter',
             b.customerName || 'Guest',
-            itemsSummary.length > 35 ? itemsSummary.slice(0, 32) + '...' : itemsSummary,
+            itemsSummary.length > 35 ? itemsSummary.slice(0, 33) + '...' : itemsSummary,
             b.paymentMode || 'Cash',
-            formatINR(b.subtotal),
-            b.discountAmount ? `- ${formatINR(b.discountAmount)}` : '0',
-            formatINR(b.taxAmount),
-            formatINR(b.total),
-            timeStr,
+            formatPDFCurrency(b.subtotal),
+            b.discountAmount ? `- ${formatPDFCurrency(b.discountAmount)}` : '0',
+            formatPDFCurrency(b.total),
+            formatPDFDateTime(b.paidAt),
           ];
         });
 
         autoTable(doc, {
-          startY: (doc as any).lastAutoTable.finalY + 8,
+          startY: (doc as any).lastAutoTable.finalY + 6,
+          margin: { left: 12, right: 12, top: 36, bottom: 20 },
           theme: 'striped',
-          head: [['Bill #', 'Table', 'Customer', 'Items Summary', 'Mode', 'Subtotal', 'Discount', 'GST', 'Total', 'Paid At']],
-          body: tableRows.length > 0 ? tableRows : [['-', '-', 'No settled bills found for this timeframe', '-', '-', '-', '-', '-', '-', '-']],
-          headStyles: { fillColor: [11, 59, 36], textColor: [255, 255, 255], fontStyle: 'bold', fontSize: 7.5 },
+          head: [
+            ['Bill #', 'Table', 'Customer', 'Items Summary', 'Mode', 'Subtotal', 'Discount', 'Total Paid', 'Paid At'],
+          ],
+          body:
+            tableRows.length > 0
+              ? tableRows
+              : [['-', '-', 'No settled bills found for this timeframe', '-', '-', '-', '-', '-', '-']],
+          headStyles: {
+            fillColor: [11, 59, 36],
+            textColor: [255, 255, 255],
+            fontStyle: 'bold',
+            fontSize: 7.2,
+          },
           bodyStyles: { fontSize: 7, textColor: [30, 41, 59] },
           alternateRowStyles: { fillColor: [248, 250, 252] },
+          columnStyles: {
+            0: { cellWidth: 20, halign: 'center' },
+            1: { cellWidth: 18, halign: 'center' },
+            2: { cellWidth: 22 },
+            3: { cellWidth: 46 },
+            4: { cellWidth: 18, halign: 'center' },
+            5: { cellWidth: 18, halign: 'right' },
+            6: { cellWidth: 16, halign: 'right' },
+            7: { cellWidth: 18, halign: 'right', fontStyle: 'bold' },
+            8: { cellWidth: 20, halign: 'center' },
+          },
         });
       } else if (rType === 'orders') {
+        repName = 'Orders & Kitchen Tickets Report';
         fileName = `Vaa_Nanba_Orders_Report_${todayStr}.pdf`;
-        addHeader('Orders & Kitchen Tickets Report');
 
         const activeOrderList = orders.filter((o) => filterByTimeframe(o.createdAt));
         const pendingCount = activeOrderList.filter((o) => o.status === 'Pending').length;
@@ -651,9 +648,10 @@ export const AdminView: React.FC = () => {
         const cancCount = activeOrderList.filter((o) => o.status === 'Cancelled').length;
 
         autoTable(doc, {
-          startY: 40,
+          startY: 36,
+          margin: { left: 12, right: 12, top: 36, bottom: 20 },
           theme: 'grid',
-          head: [['Total Orders', 'Pending', 'Preparing', 'Ready', 'Delivered', 'Cancelled']],
+          head: [['Total Orders Placed', 'Pending', 'Preparing', 'Ready to Serve', 'Delivered', 'Cancelled']],
           body: [
             [
               `${activeOrderList.length} Orders`,
@@ -664,53 +662,88 @@ export const AdminView: React.FC = () => {
               `${cancCount}`,
             ],
           ],
-          headStyles: { fillColor: [16, 185, 129], textColor: [255, 255, 255], fontStyle: 'bold', fontSize: 8, halign: 'center' },
-          bodyStyles: { fontStyle: 'bold', fontSize: 9, halign: 'center', textColor: [15, 23, 42] },
+          headStyles: {
+            fillColor: [16, 185, 129],
+            textColor: [255, 255, 255],
+            fontStyle: 'bold',
+            fontSize: 7.5,
+            halign: 'center',
+          },
+          bodyStyles: {
+            fontStyle: 'bold',
+            fontSize: 8.5,
+            halign: 'center',
+            textColor: [15, 23, 42],
+          },
+          columnStyles: {
+            0: { cellWidth: 36 },
+            1: { cellWidth: 30 },
+            2: { cellWidth: 30 },
+            3: { cellWidth: 30 },
+            4: { cellWidth: 30 },
+            5: { cellWidth: 30 },
+          },
         });
 
         const orderRows = activeOrderList.map((o) => {
           const tName = tables.find((t) => t.id === o.tableId)?.name || o.tableName || 'Table';
           const itemsStr = (o.items || []).map((i) => `${i.quantity}x ${i.name}`).join(', ');
           const totalVal = (o.items || []).reduce((s, i) => s + i.price * i.quantity, 0);
-          const timeStr = o.createdAt
-            ? new Date(o.createdAt).toLocaleDateString('en-IN') +
-              ' ' +
-              new Date(o.createdAt).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })
-            : '-';
 
           return [
             `#${o.orderNumber}`,
             tName,
-            itemsStr.length > 45 ? itemsStr.slice(0, 42) + '...' : itemsStr,
-            formatINR(totalVal),
+            itemsStr.length > 50 ? itemsStr.slice(0, 48) + '...' : itemsStr,
+            formatPDFCurrency(totalVal),
             o.status,
             o.customerName || 'Guest',
-            timeStr,
+            formatPDFDateTime(o.createdAt),
           ];
         });
 
         autoTable(doc, {
-          startY: (doc as any).lastAutoTable.finalY + 8,
+          startY: (doc as any).lastAutoTable.finalY + 6,
+          margin: { left: 12, right: 12, top: 36, bottom: 20 },
           theme: 'striped',
           head: [['Order #', 'Table', 'Dishes Ordered', 'Amount', 'Status', 'Customer', 'Placed At']],
-          body: orderRows.length > 0 ? orderRows : [['-', '-', 'No orders logged in this timeframe', '-', '-', '-', '-']],
-          headStyles: { fillColor: [11, 59, 36], textColor: [255, 255, 255], fontStyle: 'bold', fontSize: 7.5 },
+          body:
+            orderRows.length > 0
+              ? orderRows
+              : [['-', '-', 'No orders logged in this timeframe', '-', '-', '-', '-']],
+          headStyles: {
+            fillColor: [11, 59, 36],
+            textColor: [255, 255, 255],
+            fontStyle: 'bold',
+            fontSize: 7.2,
+          },
           bodyStyles: { fontSize: 7, textColor: [30, 41, 59] },
           alternateRowStyles: { fillColor: [248, 250, 252] },
+          columnStyles: {
+            0: { cellWidth: 18, halign: 'center' },
+            1: { cellWidth: 18, halign: 'center' },
+            2: { cellWidth: 56 },
+            3: { cellWidth: 22, halign: 'right', fontStyle: 'bold' },
+            4: { cellWidth: 22, halign: 'center' },
+            5: { cellWidth: 26 },
+            6: { cellWidth: 24, halign: 'center' },
+          },
         });
       } else if (rType === 'discounts') {
+        repName = 'Customer Discounts & Authorizations Audit Report';
         fileName = `Vaa_Nanba_Discounts_Audit_Report_${todayStr}.pdf`;
-        addHeader('Customer Discounts & Authorizations Audit Report');
 
         autoTable(doc, {
-          startY: 40,
+          startY: 36,
+          margin: { left: 12, right: 12, top: 36, bottom: 20 },
           theme: 'grid',
-          head: [['Total Discounts Given', 'Discounted Bills Count', 'Average Discount / Bill', 'Timeframe Filter']],
+          head: [
+            ['Total Discounts Given', 'Discounted Bills Count', 'Average Discount / Bill', 'Timeframe Filter'],
+          ],
           body: [
             [
-              formatINR(totalDiscountsGiven),
+              formatPDFCurrency(totalDiscountsGiven),
               `${filteredDiscountedPayments.length} Bills`,
-              formatINR(
+              formatPDFCurrency(
                 filteredDiscountedPayments.length > 0
                   ? Math.round(totalDiscountsGiven / filteredDiscountedPayments.length)
                   : 0
@@ -718,66 +751,111 @@ export const AdminView: React.FC = () => {
               timeframeLabel,
             ],
           ],
-          headStyles: { fillColor: [217, 119, 6], textColor: [255, 255, 255], fontStyle: 'bold', fontSize: 8, halign: 'center' },
-          bodyStyles: { fontStyle: 'bold', fontSize: 9, halign: 'center', textColor: [15, 23, 42] },
+          headStyles: {
+            fillColor: [217, 119, 6],
+            textColor: [255, 255, 255],
+            fontStyle: 'bold',
+            fontSize: 7.5,
+            halign: 'center',
+          },
+          bodyStyles: {
+            fontStyle: 'bold',
+            fontSize: 8.5,
+            halign: 'center',
+            textColor: [15, 23, 42],
+          },
+          columnStyles: {
+            0: { cellWidth: 46 },
+            1: { cellWidth: 44 },
+            2: { cellWidth: 46 },
+            3: { cellWidth: 50 },
+          },
         });
 
         const discountRows = filteredDiscountedPayments.map((p) => {
           const matchingBill = bills.find((b) => b.id === p.billId || b.id === p.id);
-          const timeStr = p.timestamp
-            ? new Date(p.timestamp).toLocaleDateString('en-IN') +
-              ' ' +
-              new Date(p.timestamp).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })
-            : '-';
 
           return [
             `#${(p.billId || p.id).slice(-6).toUpperCase()}`,
             matchingBill?.tableName || 'Table / Counter',
             p.customerName || matchingBill?.customerName || 'Valued Guest',
-            formatINR(p.amount),
-            `- ${formatINR(p.discountAmount || 0)}`,
+            formatPDFCurrency(p.amount),
+            `- ${formatPDFCurrency(p.discountAmount || 0)}`,
             p.discountAuthorizedBy || 'Admin / Owner',
             p.discountReason || 'Authorized Discount',
-            timeStr,
+            formatPDFDateTime(p.timestamp),
           ];
         });
 
         autoTable(doc, {
-          startY: (doc as any).lastAutoTable.finalY + 8,
+          startY: (doc as any).lastAutoTable.finalY + 6,
+          margin: { left: 12, right: 12, top: 36, bottom: 20 },
           theme: 'striped',
-          head: [['Bill #', 'Table', 'Customer', 'Final Paid', 'Discount Given', 'Authorized By', 'Approval Reason', 'Date & Time']],
-          body: discountRows.length > 0 ? discountRows : [['-', '-', 'No discounts recorded for this period', '-', '-', '-', '-', '-']],
-          headStyles: { fillColor: [180, 83, 9], textColor: [255, 255, 255], fontStyle: 'bold', fontSize: 7.5 },
+          head: [
+            ['Bill #', 'Table', 'Customer', 'Final Paid', 'Discount Given', 'Authorized By', 'Approval Reason', 'Date & Time'],
+          ],
+          body:
+            discountRows.length > 0
+              ? discountRows
+              : [['-', '-', 'No discounts recorded for this period', '-', '-', '-', '-', '-']],
+          headStyles: {
+            fillColor: [180, 83, 9],
+            textColor: [255, 255, 255],
+            fontStyle: 'bold',
+            fontSize: 7.2,
+          },
           bodyStyles: { fontSize: 7, textColor: [30, 41, 59] },
           alternateRowStyles: { fillColor: [254, 243, 199] },
+          columnStyles: {
+            0: { cellWidth: 20, halign: 'center' },
+            1: { cellWidth: 18, halign: 'center' },
+            2: { cellWidth: 24 },
+            3: { cellWidth: 20, halign: 'right' },
+            4: { cellWidth: 20, halign: 'right', fontStyle: 'bold' },
+            5: { cellWidth: 26 },
+            6: { cellWidth: 34 },
+            7: { cellWidth: 24, halign: 'center' },
+          },
         });
       } else if (rType === 'cancellations') {
+        repName = 'Void Orders & Item Cancellations Audit Report';
         fileName = `Vaa_Nanba_Cancellations_Audit_Report_${todayStr}.pdf`;
-        addHeader('Void Orders & Item Cancellations Audit Report');
 
         autoTable(doc, {
-          startY: 40,
+          startY: 36,
+          margin: { left: 12, right: 12, top: 36, bottom: 20 },
           theme: 'grid',
           head: [['Total Void Incidents', 'Total Revenue Voided', 'Timeframe Filter', 'Security Policy']],
           body: [
             [
               `${filteredCancellations.length} Void Records`,
-              formatINR(totalVoidedAmount),
+              formatPDFCurrency(totalVoidedAmount),
               timeframeLabel,
               'Cashier / Admin Authorized Only',
             ],
           ],
-          headStyles: { fillColor: [225, 29, 72], textColor: [255, 255, 255], fontStyle: 'bold', fontSize: 8, halign: 'center' },
-          bodyStyles: { fontStyle: 'bold', fontSize: 9, halign: 'center', textColor: [15, 23, 42] },
+          headStyles: {
+            fillColor: [225, 29, 72],
+            textColor: [255, 255, 255],
+            fontStyle: 'bold',
+            fontSize: 7.5,
+            halign: 'center',
+          },
+          bodyStyles: {
+            fontStyle: 'bold',
+            fontSize: 8.5,
+            halign: 'center',
+            textColor: [15, 23, 42],
+          },
+          columnStyles: {
+            0: { cellWidth: 46 },
+            1: { cellWidth: 46 },
+            2: { cellWidth: 44 },
+            3: { cellWidth: 50 },
+          },
         });
 
         const cancelRows = filteredCancellations.map((c) => {
-          const timeStr = c.cancelledAt
-            ? new Date(c.cancelledAt).toLocaleDateString('en-IN') +
-              ' ' +
-              new Date(c.cancelledAt).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })
-            : '-';
-
           const itemDesc =
             c.type === 'full_order'
               ? `Full Order #${c.orderNumber} (${c.items.length} items)`
@@ -788,40 +866,79 @@ export const AdminView: React.FC = () => {
             `#${c.orderNumber}`,
             c.type === 'full_order' ? 'Full Order' : 'Specific Dish',
             itemDesc,
-            formatINR(c.totalAmount),
+            formatPDFCurrency(c.totalAmount),
             c.reason,
             c.cancelledBy || 'Cashier',
-            timeStr,
+            formatPDFDateTime(c.cancelledAt),
           ];
         });
 
         autoTable(doc, {
-          startY: (doc as any).lastAutoTable.finalY + 8,
+          startY: (doc as any).lastAutoTable.finalY + 6,
+          margin: { left: 12, right: 12, top: 36, bottom: 20 },
           theme: 'striped',
-          head: [['Void ID', 'Order #', 'Void Type', 'Items Voided', 'Amount Lost', 'Cancellation Reason', 'Cancelled By', 'Time']],
-          body: cancelRows.length > 0 ? cancelRows : [['-', '-', 'No cancellations or voids recorded in this timeframe', '-', '-', '-', '-', '-']],
-          headStyles: { fillColor: [159, 18, 57], textColor: [255, 255, 255], fontStyle: 'bold', fontSize: 7.5 },
+          head: [
+            ['Void ID', 'Order #', 'Void Type', 'Items Voided', 'Amount Lost', 'Cancellation Reason', 'Cancelled By', 'Time'],
+          ],
+          body:
+            cancelRows.length > 0
+              ? cancelRows
+              : [['-', '-', 'No cancellations or voids recorded in this timeframe', '-', '-', '-', '-', '-']],
+          headStyles: {
+            fillColor: [159, 18, 57],
+            textColor: [255, 255, 255],
+            fontStyle: 'bold',
+            fontSize: 7.2,
+          },
           bodyStyles: { fontSize: 7, textColor: [30, 41, 59] },
           alternateRowStyles: { fillColor: [255, 241, 242] },
+          columnStyles: {
+            0: { cellWidth: 20, halign: 'center' },
+            1: { cellWidth: 18, halign: 'center' },
+            2: { cellWidth: 22, halign: 'center' },
+            3: { cellWidth: 44 },
+            4: { cellWidth: 22, halign: 'right', fontStyle: 'bold' },
+            5: { cellWidth: 38 },
+            6: { cellWidth: 22 },
+          },
         });
       } else if (rType === 'expenses') {
+        repName = 'Itemized Operating Expenses Report';
         fileName = `Vaa_Nanba_Expenses_Report_${todayStr}.pdf`;
-        addHeader('Itemized Operating Expenses Report');
 
+        // Expenses header card highlighting: Sales is NOT reduced by expenses
         autoTable(doc, {
-          startY: 40,
+          startY: 36,
+          margin: { left: 12, right: 12, top: 36, bottom: 20 },
           theme: 'grid',
-          head: [['Total Operating Expenses', 'Expense Entries', 'Timeframe Filter', 'Category Breadth']],
+          head: [['Total Expenses Logged', 'Expense Entries', 'Timeframe Filter', 'Sales Treatment']],
           body: [
             [
-              formatINR(totalOperatingExpenses),
+              formatPDFCurrency(totalAllExpenses),
               `${filteredExpenses.length} Records`,
               timeframeLabel,
-              `${new Set(filteredExpenses.map((e) => e.category)).size} Categories`,
+              'Marks Only (Sales Untouched)',
             ],
           ],
-          headStyles: { fillColor: [234, 88, 12], textColor: [255, 255, 255], fontStyle: 'bold', fontSize: 8, halign: 'center' },
-          bodyStyles: { fontStyle: 'bold', fontSize: 9, halign: 'center', textColor: [15, 23, 42] },
+          headStyles: {
+            fillColor: [234, 88, 12],
+            textColor: [255, 255, 255],
+            fontStyle: 'bold',
+            fontSize: 7.5,
+            halign: 'center',
+          },
+          bodyStyles: {
+            fontStyle: 'bold',
+            fontSize: 8.5,
+            halign: 'center',
+            textColor: [15, 23, 42],
+          },
+          columnStyles: {
+            0: { cellWidth: 48 },
+            1: { cellWidth: 42 },
+            2: { cellWidth: 46 },
+            3: { cellWidth: 50 },
+          },
         });
 
         const expenseRows = filteredExpenses.map((e) => {
@@ -832,25 +949,43 @@ export const AdminView: React.FC = () => {
             e.title + (e.notes ? ` (${e.notes})` : ''),
             e.paymentMode,
             e.recordedBy || 'Admin',
-            formatINR(e.amount),
+            formatPDFCurrency(e.amount),
           ];
         });
 
         autoTable(doc, {
-          startY: (doc as any).lastAutoTable.finalY + 8,
+          startY: (doc as any).lastAutoTable.finalY + 6,
+          margin: { left: 12, right: 12, top: 36, bottom: 20 },
           theme: 'striped',
-          head: [['Date', 'Category', 'Description', 'Payment Method', 'Logged By', 'Amount']],
-          body: expenseRows.length > 0 ? expenseRows : [['-', 'No expenses logged for this timeframe', '-', '-', '-', '-']],
-          headStyles: { fillColor: [154, 52, 18], textColor: [255, 255, 255], fontStyle: 'bold', fontSize: 7.5 },
+          head: [['Date', 'Category', 'Description / Title', 'Payment Mode', 'Logged By', 'Amount']],
+          body:
+            expenseRows.length > 0
+              ? expenseRows
+              : [['-', 'No expenses logged for this timeframe', '-', '-', '-', '-']],
+          headStyles: {
+            fillColor: [154, 52, 18],
+            textColor: [255, 255, 255],
+            fontStyle: 'bold',
+            fontSize: 7.2,
+          },
           bodyStyles: { fontSize: 7, textColor: [30, 41, 59] },
           alternateRowStyles: { fillColor: [255, 247, 237] },
+          columnStyles: {
+            0: { cellWidth: 24, halign: 'center' },
+            1: { cellWidth: 32 },
+            2: { cellWidth: 58 },
+            3: { cellWidth: 22, halign: 'center' },
+            4: { cellWidth: 24 },
+            5: { cellWidth: 26, halign: 'right', fontStyle: 'bold' },
+          },
         });
       } else if (rType === 'food') {
+        repName = 'Food Menu & Kitchen Analytics Report';
         fileName = `Vaa_Nanba_Food_Analytics_Report_${todayStr}.pdf`;
-        addHeader('Food Menu & Kitchen Analytics Report');
 
         autoTable(doc, {
-          startY: 40,
+          startY: 36,
+          margin: { left: 12, right: 12, top: 36, bottom: 20 },
           theme: 'grid',
           head: [['Total Portions Prepared', 'Dishes in Catalog', 'Top Selling Dish', 'Timeframe Filter']],
           body: [
@@ -861,8 +996,25 @@ export const AdminView: React.FC = () => {
               timeframeLabel,
             ],
           ],
-          headStyles: { fillColor: [16, 185, 129], textColor: [255, 255, 255], fontStyle: 'bold', fontSize: 8, halign: 'center' },
-          bodyStyles: { fontStyle: 'bold', fontSize: 9, halign: 'center', textColor: [15, 23, 42] },
+          headStyles: {
+            fillColor: [16, 185, 129],
+            textColor: [255, 255, 255],
+            fontStyle: 'bold',
+            fontSize: 7.5,
+            halign: 'center',
+          },
+          bodyStyles: {
+            fontStyle: 'bold',
+            fontSize: 8.5,
+            halign: 'center',
+            textColor: [15, 23, 42],
+          },
+          columnStyles: {
+            0: { cellWidth: 46 },
+            1: { cellWidth: 44 },
+            2: { cellWidth: 48 },
+            3: { cellWidth: 48 },
+          },
         });
 
         const foodRows = sortedFoodItems.map((f) => {
@@ -870,43 +1022,78 @@ export const AdminView: React.FC = () => {
           return [
             f.name,
             f.category,
-            formatINR(mItem?.price || 0),
+            formatPDFCurrency(mItem?.price || 0),
             `${f.quantity} portions`,
-            formatINR(f.revenue),
+            formatPDFCurrency(f.revenue),
             f.isVeg ? 'Vegetarian' : 'Non-Vegetarian',
           ];
         });
 
         autoTable(doc, {
-          startY: (doc as any).lastAutoTable.finalY + 8,
+          startY: (doc as any).lastAutoTable.finalY + 6,
+          margin: { left: 12, right: 12, top: 36, bottom: 20 },
           theme: 'striped',
           head: [['Dish Name', 'Category', 'Menu Price', 'Portions Sold', 'Total Revenue Generated', 'Diet Type']],
-          body: foodRows.length > 0 ? foodRows : [['-', 'No food portions sold yet', '-', '-', '-', '-']],
-          headStyles: { fillColor: [11, 59, 36], textColor: [255, 255, 255], fontStyle: 'bold', fontSize: 7.5 },
+          body:
+            foodRows.length > 0
+              ? foodRows
+              : [['-', 'No food portions sold yet', '-', '-', '-', '-']],
+          headStyles: {
+            fillColor: [11, 59, 36],
+            textColor: [255, 255, 255],
+            fontStyle: 'bold',
+            fontSize: 7.2,
+          },
           bodyStyles: { fontSize: 7, textColor: [30, 41, 59] },
           alternateRowStyles: { fillColor: [248, 250, 252] },
+          columnStyles: {
+            0: { cellWidth: 46 },
+            1: { cellWidth: 30 },
+            2: { cellWidth: 24, halign: 'right' },
+            3: { cellWidth: 26, halign: 'center' },
+            4: { cellWidth: 32, halign: 'right', fontStyle: 'bold' },
+            5: { cellWidth: 28, halign: 'center' },
+          },
         });
       } else if (rType === 'stock') {
+        repName = 'Stock & Kitchen Inventory Report';
         fileName = `Vaa_Nanba_Inventory_Report_${todayStr}.pdf`;
-        addHeader('Stock & Kitchen Inventory Report');
 
-        const totalValue = stock.reduce((s, i) => s + (i.quantity * (i.unitPrice || 0)), 0);
+        const totalValue = stock.reduce((s, i) => s + i.quantity * (i.unitPrice || 0), 0);
         const lowCount = stock.filter((i) => i.quantity <= i.alertLevel).length;
 
         autoTable(doc, {
-          startY: 40,
+          startY: 36,
+          margin: { left: 12, right: 12, top: 36, bottom: 20 },
           theme: 'grid',
           head: [['Total Ingredients', 'Low Stock Alerts', 'Total Inventory Value', 'Stock Auto-Deduct']],
           body: [
             [
               `${stock.length} Items`,
               `${lowCount} Items Alerting`,
-              formatINR(totalValue),
+              formatPDFCurrency(totalValue),
               settings.autoDeductStock ? 'Enabled' : 'Disabled',
             ],
           ],
-          headStyles: { fillColor: [2, 132, 199], textColor: [255, 255, 255], fontStyle: 'bold', fontSize: 8, halign: 'center' },
-          bodyStyles: { fontStyle: 'bold', fontSize: 9, halign: 'center', textColor: [15, 23, 42] },
+          headStyles: {
+            fillColor: [2, 132, 199],
+            textColor: [255, 255, 255],
+            fontStyle: 'bold',
+            fontSize: 7.5,
+            halign: 'center',
+          },
+          bodyStyles: {
+            fontStyle: 'bold',
+            fontSize: 8.5,
+            halign: 'center',
+            textColor: [15, 23, 42],
+          },
+          columnStyles: {
+            0: { cellWidth: 46 },
+            1: { cellWidth: 44 },
+            2: { cellWidth: 48 },
+            3: { cellWidth: 48 },
+          },
         });
 
         const stockRows = stock.map((s) => {
@@ -917,24 +1104,111 @@ export const AdminView: React.FC = () => {
             s.category,
             `${s.quantity} ${s.unit}`,
             `${s.alertLevel} ${s.unit}`,
-            formatINR(s.unitPrice || 0),
-            formatINR(val),
+            formatPDFCurrency(s.unitPrice || 0),
+            formatPDFCurrency(val),
             isLow ? 'LOW STOCK ALERT' : 'Normal',
           ];
         });
 
         autoTable(doc, {
-          startY: (doc as any).lastAutoTable.finalY + 8,
+          startY: (doc as any).lastAutoTable.finalY + 6,
+          margin: { left: 12, right: 12, top: 36, bottom: 20 },
           theme: 'striped',
           head: [['Ingredient Name', 'Category', 'Current Quantity', 'Min Alert Level', 'Unit Price', 'Total Value', 'Status']],
-          body: stockRows.length > 0 ? stockRows : [['-', 'No stock items loaded', '-', '-', '-', '-', '-']],
-          headStyles: { fillColor: [3, 105, 161], textColor: [255, 255, 255], fontStyle: 'bold', fontSize: 7.5 },
+          body:
+            stockRows.length > 0
+              ? stockRows
+              : [['-', 'No stock items loaded', '-', '-', '-', '-', '-']],
+          headStyles: {
+            fillColor: [3, 105, 161],
+            textColor: [255, 255, 255],
+            fontStyle: 'bold',
+            fontSize: 7.2,
+          },
           bodyStyles: { fontSize: 7, textColor: [30, 41, 59] },
           alternateRowStyles: { fillColor: [240, 249, 255] },
+          columnStyles: {
+            0: { cellWidth: 38 },
+            1: { cellWidth: 26 },
+            2: { cellWidth: 22, halign: 'center' },
+            3: { cellWidth: 22, halign: 'center' },
+            4: { cellWidth: 24, halign: 'right' },
+            5: { cellWidth: 28, halign: 'right', fontStyle: 'bold' },
+            6: { cellWidth: 26, halign: 'center' },
+          },
         });
       }
 
-      addFooter(doc);
+      // Single pass application of pristine headers and footers to every page
+      const totalPages = (doc as any).internal.getNumberOfPages();
+      for (let i = 1; i <= totalPages; i++) {
+        doc.setPage(i);
+
+        // Header Background Banner
+        doc.setFillColor(11, 59, 36); // #0B3B24 dark emerald
+        doc.rect(0, 0, 210, 24, 'F');
+
+        // Restaurant Brand Header
+        doc.setFont('helvetica', 'bold');
+        doc.setFontSize(13);
+        doc.setTextColor(255, 255, 255);
+        doc.text(restaurantTitle.toUpperCase() + ' POS', 12, 10);
+
+        // Subtitle / Report Title
+        doc.setFontSize(8.5);
+        doc.setFont('helvetica', 'bold');
+        doc.setTextColor(167, 243, 208); // emerald-200
+        doc.text(repName.toUpperCase(), 12, 18);
+
+        // Right side metadata
+        doc.setFontSize(7);
+        doc.setFont('helvetica', 'normal');
+        doc.setTextColor(255, 255, 255);
+        doc.text(`Timeframe: ${timeframeLabel}`, 198, 9, { align: 'right' });
+        doc.text(
+          `Generated: ${new Date().toLocaleDateString('en-IN')} ${new Date().toLocaleTimeString('en-IN', {
+            hour: '2-digit',
+            minute: '2-digit',
+          })}`,
+          198,
+          15,
+          { align: 'right' }
+        );
+        doc.text(`User: ${currentUserTitle} (${currentRole})`, 198, 21, { align: 'right' });
+
+        // Accent divider
+        doc.setFillColor(16, 185, 129); // emerald-500
+        doc.rect(0, 24, 210, 1.2, 'F');
+
+        // Sub-bar with Restaurant Contact & GST
+        doc.setFillColor(248, 250, 252); // slate-50
+        doc.rect(0, 25.2, 210, 7.5, 'F');
+        doc.setFontSize(6.8);
+        doc.setFont('helvetica', 'normal');
+        doc.setTextColor(71, 85, 105);
+        const contactInfo = [
+          settings.phone ? `Phone: ${settings.phone}` : '',
+          settings.address ? `Address: ${settings.address}` : '',
+          settings.gstin ? `GSTIN: ${settings.gstin}` : '',
+        ]
+          .filter(Boolean)
+          .join('   |   ');
+        doc.text(contactInfo || 'Official Restaurant Management Ledger', 12, 30.2);
+
+        // Bottom Footer Bar
+        doc.setFillColor(241, 245, 249); // slate-100
+        doc.rect(0, 287, 210, 10, 'F');
+        doc.setFontSize(6.8);
+        doc.setFont('helvetica', 'normal');
+        doc.setTextColor(100, 116, 139); // slate-500
+        doc.text(
+          `${restaurantTitle} POS  •  Confidential Ledger  •  Expenses are recorded as tracking marks & do not reduce sales`,
+          12,
+          293.5
+        );
+        doc.text(`Page ${i} of ${totalPages}`, 198, 293.5, { align: 'right' });
+      }
+
       doc.save(fileName);
 
       addToast({
@@ -3243,12 +3517,12 @@ export const AdminView: React.FC = () => {
               {/* === SUB-TAB 1: EXECUTIVE SUMMARY & P&L === */}
               {reportsSubTab === 'summary' && (
                 <div className="space-y-5">
-                  {/* Financial KPI Cards */}
+                  {/* Financial KPI Cards - Sales is NOT reduced by expenses */}
                   <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
                     {/* Gross Revenue */}
                     <div className="bg-white p-5 rounded-2xl border border-slate-200/90 shadow-2xs">
                       <div className="flex items-center justify-between">
-                        <span className="text-xs font-bold text-slate-500">Gross Revenue</span>
+                        <span className="text-xs font-bold text-slate-500">Total Sales Revenue</span>
                         <div className="w-9 h-9 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center">
                           <IndianRupee className="w-5 h-5" />
                         </div>
@@ -3258,14 +3532,14 @@ export const AdminView: React.FC = () => {
                       </h3>
                       <div className="mt-2 pt-2 border-t border-slate-100 flex items-center justify-between text-[11px] text-slate-500">
                         <span>{filteredPayments.length} Paid Orders</span>
-                        <span>AOV: {formatINR(avgOrderValue)}</span>
+                        <span>Full sales untouched</span>
                       </div>
                     </div>
 
                     {/* Stock Purchases */}
                     <div className="bg-white p-5 rounded-2xl border border-slate-200/90 shadow-2xs">
                       <div className="flex items-center justify-between">
-                        <span className="text-xs font-bold text-slate-500">Stock & Ingredients</span>
+                        <span className="text-xs font-bold text-slate-500">Stock &amp; Ingredients</span>
                         <div className="w-9 h-9 rounded-xl bg-purple-50 text-purple-600 flex items-center justify-center">
                           <Boxes className="w-5 h-5" />
                         </div>
@@ -3274,7 +3548,7 @@ export const AdminView: React.FC = () => {
                         {formatINR(totalStockExpenses)}
                       </h3>
                       <div className="mt-2 pt-2 border-t border-slate-100 flex items-center justify-between text-[11px] text-slate-500">
-                        <span>Cost of goods sold (COGS)</span>
+                        <span>Kitchen inventory restocks</span>
                       </div>
                     </div>
 
@@ -3290,28 +3564,31 @@ export const AdminView: React.FC = () => {
                         {formatINR(totalOperatingExpenses)}
                       </h3>
                       <div className="mt-2 pt-2 border-t border-slate-100 flex items-center justify-between text-[11px] text-slate-500">
-                        <span>Fuel, Staff, Rent & Misc</span>
+                        <span>Fuel, Staff, Rent &amp; Misc</span>
                       </div>
                     </div>
 
-                    {/* Net Profit */}
-                    <div className={`p-5 rounded-2xl border shadow-2xs ${netProfit >= 0 ? 'bg-emerald-50/70 border-emerald-200' : 'bg-rose-50/70 border-rose-200'}`}>
+                    {/* Total Logged Expenses (Tracking Mark Only) */}
+                    <div className="bg-white p-5 rounded-2xl border border-blue-200/90 shadow-2xs">
                       <div className="flex items-center justify-between">
-                        <span className="text-xs font-bold text-slate-700">Net Profit</span>
-                        <div className={`w-9 h-9 rounded-xl flex items-center justify-center ${netProfit >= 0 ? 'bg-emerald-100 text-emerald-700' : 'bg-rose-100 text-rose-700'}`}>
+                        <span className="text-xs font-bold text-slate-700">Total Expenses (Mark Only)</span>
+                        <div className="w-9 h-9 rounded-xl bg-blue-50 text-blue-700 flex items-center justify-center">
                           <Sparkle className="w-5 h-5" />
                         </div>
                       </div>
-                      <h3 className={`text-2xl font-black mt-2 ${netProfit >= 0 ? 'text-emerald-800' : 'text-rose-800'}`}>
-                        {formatINR(netProfit)}
+                      <h3 className="text-2xl font-black text-blue-900 mt-2">
+                        {formatINR(totalAllExpenses)}
                       </h3>
-                      <div className="mt-2 pt-2 border-t border-emerald-200/60 flex items-center justify-between text-[11px] font-bold">
-                        <span className="text-slate-600">Profit Margin:</span>
-                        <span className={netProfit >= 0 ? 'text-emerald-700' : 'text-rose-700'}>
-                          {profitMargin.toFixed(1)}%
-                        </span>
+                      <div className="mt-2 pt-2 border-t border-blue-100 flex items-center justify-between text-[11px] font-bold text-blue-600">
+                        <span>Tracking marks only</span>
+                        <span>Does not deduct from sales</span>
                       </div>
                     </div>
+                  </div>
+
+                  <div className="bg-emerald-50/70 border border-emerald-200 p-3 rounded-2xl flex items-center gap-3 text-xs text-emerald-800">
+                    <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                    <span><strong>Accounting Policy:</strong> Expenses are recorded as operational tracking marks and do not reduce from total sales revenue.</span>
                   </div>
 
                   {/* Payment Methods Split */}

@@ -91,11 +91,7 @@ export const INITIAL_STAFF: User[] = [
   },
 ];
 
-// Clean empty slate as requested - no dummy orders, stocks, or menu
-export const INITIAL_MENU: MenuItem[] = [];
-
-export const INITIAL_STOCK: StockItem[] = [];
-
+// Clean ready slate for testing: dishes and stock loaded and ready, orders and bills completely empty
 export const INITIAL_ORDERS: Order[] = [];
 
 export const INITIAL_BILLS: Bill[] = [];
@@ -308,74 +304,11 @@ export const STARTER_STOCK_ITEMS: StockItem[] = [
   },
 ];
 
-export const INITIAL_CONSUMPTIONS: StockConsumption[] = [
-  {
-    id: 'cons-1',
-    stockItemId: 'stock-5',
-    stockItemName: 'Rice',
-    quantityUsed: 4,
-    unit: 'kg',
-    reason: 'Kitchen Cooking',
-    notes: 'Biryani and steamed rice lunch batch',
-    timestamp: new Date(Date.now() - 3600000 * 3).toISOString(),
-    recordedBy: 'Chef Suresh',
-  },
-  {
-    id: 'cons-2',
-    stockItemId: 'stock-4',
-    stockItemName: 'Paneer',
-    quantityUsed: 2.5,
-    unit: 'kg',
-    reason: 'Kitchen Cooking',
-    notes: 'Paneer Tikka and Butter Masala curries',
-    timestamp: new Date(Date.now() - 3600000 * 2).toISOString(),
-    recordedBy: 'Chef Suresh',
-  },
-  {
-    id: 'cons-3',
-    stockItemId: 'stock-1',
-    stockItemName: 'Tomato',
-    quantityUsed: 3,
-    unit: 'kg',
-    reason: 'Prep & Wastage',
-    notes: 'Gravy base sauce preparation',
-    timestamp: new Date(Date.now() - 3600000 * 1).toISOString(),
-    recordedBy: 'Chef Suresh',
-  },
-  {
-    id: 'cons-4',
-    stockItemId: 'stock-2',
-    stockItemName: 'Onion',
-    quantityUsed: 1,
-    unit: 'kg',
-    reason: 'Staff Meal',
-    notes: 'Afternoon staff lunch curry',
-    timestamp: new Date(Date.now() - 1800000).toISOString(),
-    recordedBy: 'Chef Suresh',
-  },
-];
+export const INITIAL_CONSUMPTIONS: StockConsumption[] = [];
 
-export const INITIAL_CANCELLATIONS: OrderCancellation[] = [
-  {
-    id: 'canc-1',
-    orderId: 'ord-sample-1',
-    orderNumber: 1008,
-    tableId: 'table-3',
-    tableName: 'Table 3',
-    cancelledBy: 'Riya (Cashier)',
-    cancelledAt: new Date(Date.now() - 3600000 * 5).toISOString(),
-    reason: 'Customer Changed Mind',
-    notes: 'Customer switched to Butter Naan instead of Garlic Naan',
-    items: [
-      {
-        menuItemId: 'm12',
-        name: 'Garlic Naan',
-        quantity: 2,
-        price: 60,
-      },
-    ],
-    totalAmount: 120,
-    type: 'specific_items',
-  },
-];
+export const INITIAL_CANCELLATIONS: OrderCancellation[] = [];
+
+export const INITIAL_MENU: MenuItem[] = STARTER_MENU_ITEMS;
+
+export const INITIAL_STOCK: StockItem[] = STARTER_STOCK_ITEMS;
 
