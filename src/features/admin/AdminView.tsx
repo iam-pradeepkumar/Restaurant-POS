@@ -194,13 +194,21 @@ export const AdminView: React.FC = () => {
         const dayLabel = i === 0 ? 'Today' : dayNames[d.getDay()];
 
         const daySales = payments
-          .filter((p) => p.timestamp && p.timestamp.startsWith(dateStr))
-          .reduce((sum, p) => sum + p.amount, 0);
+          .filter((p) => {
+            if (!p.timestamp) return false;
+            const pDate = new Date(p.timestamp);
+            return (
+              pDate.getFullYear() === d.getFullYear() &&
+              pDate.getMonth() === d.getMonth() &&
+              pDate.getDate() === d.getDate()
+            );
+          })
+          .reduce((sum, p) => sum + (Number(p.amount) || 0), 0);
 
         days.push({
           day: dayLabel,
           date: dateStr,
-          sales: daySales > 0 ? daySales : i === 0 && totalSales > 0 ? totalSales : Math.round(totalSales * (0.08 + (6 - i) * 0.03)),
+          sales: daySales,
         });
       }
       return days;
@@ -213,18 +221,26 @@ export const AdminView: React.FC = () => {
         const dayLabel = `${d.getDate()} ${d.toLocaleString('default', { month: 'short' })}`;
 
         const daySales = payments
-          .filter((p) => p.timestamp && p.timestamp.startsWith(dateStr))
-          .reduce((sum, p) => sum + p.amount, 0);
+          .filter((p) => {
+            if (!p.timestamp) return false;
+            const pDate = new Date(p.timestamp);
+            return (
+              pDate.getFullYear() === d.getFullYear() &&
+              pDate.getMonth() === d.getMonth() &&
+              pDate.getDate() === d.getDate()
+            );
+          })
+          .reduce((sum, p) => sum + (Number(p.amount) || 0), 0);
 
         days.push({
           day: dayLabel,
           date: dateStr,
-          sales: daySales > 0 ? daySales : Math.round(totalSales * (0.02 + ((i % 5) * 0.02))),
+          sales: daySales,
         });
       }
       return days;
     }
-  }, [salesTimeframe, payments, totalSales]);
+  }, [salesTimeframe, payments]);
 
   // Category sales breakdown computed from actual orders
   const categoryCounts: { [cat: string]: number } = {};
@@ -251,10 +267,7 @@ export const AdminView: React.FC = () => {
           color: categoryColors[name] || '#64748B',
         }))
       : [
-          { name: 'Main Course', value: 50, color: '#16A34A' },
-          { name: 'Starters', value: 25, color: '#3B82F6' },
-          { name: 'Beverages', value: 15, color: '#F59E0B' },
-          { name: 'Desserts', value: 10, color: '#EC4899' },
+          { name: 'No Orders Yet', value: 100, color: '#E2E8F0' },
         ];
 
   // Top Selling Items computed from real orders
@@ -1973,18 +1986,18 @@ export const AdminView: React.FC = () => {
     <div className="min-h-screen bg-[#F3FAF6] flex text-slate-800 font-sans selection:bg-emerald-100">
       {/* ================= LEFT SIDEBAR (as designed) ================= */}
       {/* Desktop Sidebar */}
-      <aside className="w-64 bg-white border-r border-slate-200/90 hidden lg:flex flex-col justify-between p-4 shrink-0 sticky top-0 h-screen overflow-y-auto">
-        <div>
+      <aside className="w-72 bg-white border-r border-slate-200/90 hidden lg:flex flex-col justify-between p-5 shrink-0 sticky top-0 h-screen min-h-screen overflow-y-auto">
+        <div className="space-y-5">
           {/* Logo & Brand */}
-          <div className="flex items-center gap-3 px-2 py-3 mb-4">
+          <div className="flex items-center gap-3 px-2 py-2">
             <BrandLogo
               logoUrl={settings.logoUrl}
               alt={settings.restaurantName || 'Logo'}
-              className="w-10 h-10 rounded-2xl bg-emerald-50 border border-emerald-200 flex items-center justify-center text-emerald-600 shadow-2xs overflow-hidden shrink-0"
+              className="w-11 h-11 rounded-2xl bg-emerald-50 border border-emerald-200 flex items-center justify-center text-emerald-600 shadow-2xs overflow-hidden shrink-0"
               fallbackIcon={<Sprout className="w-6 h-6 text-emerald-600" />}
             />
             <div className="min-w-0">
-              <h1 className="text-sm font-bold text-slate-900 leading-tight truncate">
+              <h1 className="text-sm font-black text-slate-900 leading-tight truncate">
                 {settings.restaurantName}
               </h1>
               <p className="text-[11px] font-medium text-emerald-600 truncate">{settings.tagline}</p>
@@ -1992,16 +2005,16 @@ export const AdminView: React.FC = () => {
           </div>
 
           {/* Navigation Links */}
-          <nav className="space-y-1">
+          <nav className="space-y-1.5">
             {navItems.map((item) => {
               const isActive = activeTab === item.id;
               return (
                 <button
                   key={item.id}
                   onClick={() => setActiveTab(item.id)}
-                  className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-semibold transition-all cursor-pointer select-none focus:outline-none focus:ring-0 focus-visible:outline-none active:outline-none ${
+                  className={`w-full flex items-center justify-between px-4 py-3 rounded-2xl text-xs font-bold transition-all cursor-pointer select-none focus:outline-none focus:ring-0 focus-visible:outline-none active:outline-none ${
                     isActive
-                      ? 'bg-emerald-50 text-emerald-800 shadow-2xs font-bold border border-emerald-200/60'
+                      ? 'bg-emerald-50 text-emerald-800 shadow-2xs font-black border border-emerald-200/80'
                       : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'
                   }`}
                 >
@@ -2012,12 +2025,29 @@ export const AdminView: React.FC = () => {
                     <span>{item.label}</span>
                   </div>
                   {item.id !== 'dashboard' && item.id !== 'settings' && (
-                    <ChevronRight className="w-3.5 h-3.5 text-slate-300" />
+                    <ChevronRight className={`w-4 h-4 ${isActive ? 'text-emerald-500' : 'text-slate-300'}`} />
                   )}
                 </button>
               );
             })}
           </nav>
+        </div>
+
+        {/* Sidebar Footer */}
+        <div className="pt-4 border-t border-slate-100 space-y-2">
+          <div className="p-3 bg-slate-50 rounded-2xl border border-slate-200/80 flex items-center justify-between">
+            <div className="min-w-0">
+              <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">Logged In As</span>
+              <span className="text-xs font-bold text-slate-900 truncate block">{currentUser?.name || 'Administrator'}</span>
+            </div>
+            <button
+              onClick={logout}
+              title="Sign Out"
+              className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-xl transition-colors cursor-pointer"
+            >
+              <LogOut className="w-4 h-4" />
+            </button>
+          </div>
         </div>
       </aside>
 
@@ -2326,8 +2356,8 @@ export const AdminView: React.FC = () => {
                       </PieChart>
                     </ResponsiveContainer>
                     <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none">
-                      <span className="text-lg font-extrabold text-slate-900">48</span>
-                      <span className="text-[10px] text-slate-400">Total Orders</span>
+                      <span className="text-xl font-black text-slate-900">{orders.length}</span>
+                      <span className="text-[10px] text-slate-400 font-semibold">Total Orders</span>
                     </div>
                   </div>
 
@@ -2583,7 +2613,12 @@ export const AdminView: React.FC = () => {
                             {nodeIcons[act.iconType] || <Clock className="w-3.5 h-3.5 text-slate-500" />}
                           </div>
                           <div className="flex-1 min-w-0">
-                            <p className="font-bold text-slate-900 truncate">{act.title}</p>
+                            <div className="flex items-center justify-between gap-1">
+                              <p className="font-bold text-slate-900 truncate">{act.title}</p>
+                              <span className="text-[10px] text-slate-400 font-mono shrink-0">
+                                {formatTimeFromIso(act.timestamp)}
+                              </span>
+                            </div>
                             <p className="text-[11px] text-slate-500 leading-tight">{act.description}</p>
                           </div>
                         </div>
