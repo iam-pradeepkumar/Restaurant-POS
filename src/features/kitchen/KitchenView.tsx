@@ -37,12 +37,23 @@ export const KitchenView: React.FC = () => {
   const [orderFilter, setOrderFilter] = useState<'All' | OrderStatus>('All');
   const [searchQuery, setSearchQuery] = useState('');
   const [currentTime, setCurrentTime] = useState(new Date());
+  const [selectedOrder, setSelectedOrder] = useState<Order | null>(null);
 
   // Live clock
   useEffect(() => {
     const timer = setInterval(() => setCurrentTime(new Date()), 1000);
     return () => clearInterval(timer);
   }, []);
+
+  const getStatusColor = (status: OrderStatus) => {
+    switch (status) {
+      case 'Pending': return 'border-amber-400 ring-2 ring-amber-200/60 bg-white';
+      case 'Preparing': return 'border-blue-400 ring-2 ring-blue-200/60 bg-white';
+      case 'Ready': return 'border-emerald-500 ring-2 ring-emerald-300/60 bg-white';
+      case 'Delivered': return 'border-slate-200 opacity-80 bg-white';
+      default: return 'border-slate-200 bg-white';
+    }
+  };
 
   // Quick sound alert toggle
   const soundEnabled = settings.soundAlerts;
@@ -126,7 +137,7 @@ export const KitchenView: React.FC = () => {
               className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-1 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 cursor-pointer"
             >
               <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
-              <span>Live Sync</span>
+              <span>Live KDS Sync</span>
             </button>
 
             {/* Sound Toggle */}
@@ -268,321 +279,57 @@ export const KitchenView: React.FC = () => {
           </div>
         ) : (
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            {displayedOrders.map((order) => {
-              const elapsed = getElapsedMinutes(order.createdAt);
-              const isPending = order.status === 'Pending';
-              const isPreparing = order.status === 'Preparing';
-              const isReady = order.status === 'Ready';
-              const isDelivered = order.status === 'Delivered';
-
-              // Alert for orders waiting > 15 mins
-              const isDelayed = !isDelivered && elapsed >= 15;
-
-              return (
-                <div
-                  key={order.id}
-                  className={`bg-white rounded-2xl border transition-all flex flex-col justify-between overflow-hidden shadow-xs ${
-                    isPending
-                      ? 'border-amber-400 ring-2 ring-amber-200/60'
-                      : isPreparing
-                      ? 'border-blue-400 ring-2 ring-blue-200/60'
-                      : isReady
-                      ? 'border-emerald-500 ring-2 ring-emerald-300/60'
-                      : 'border-slate-200 opacity-80'
-                  }`}
-                >
-                  {/* Card Header: Table, Order #, Status & Timer */}
-                  <div
-                    className={`p-3 border-b flex items-center justify-between ${
-                      isPending
-                        ? 'bg-amber-50/90 border-amber-100'
-                        : isPreparing
-                        ? 'bg-blue-50/90 border-blue-100'
-                        : isReady
-                        ? 'bg-emerald-50/90 border-emerald-100'
-                        : 'bg-slate-50 border-slate-100'
-                    }`}
-                  >
-                    <div>
-                      <div className="flex items-center gap-1.5 flex-wrap">
-                        <span className="text-xs sm:text-sm font-black text-slate-900 truncate">
-                          {order.tableName}
-                        </span>
-                        <span className="text-[11px] font-mono font-bold text-slate-600">
-                          #{order.orderNumber}
-                        </span>
-                      </div>
-                      <div className="flex items-center gap-1.5 text-[10px] text-slate-500 mt-0.5">
-                        <span className="flex items-center gap-1 font-mono">
-                          <Clock className="w-3 h-3 text-slate-400" />
-                          {formatTimeFromIso(order.createdAt)}
-                        </span>
-                        <span className="text-slate-300">•</span>
-                        <span>{order.createdBy || 'Waiter'}</span>
-                      </div>
-                    </div>
-
-                    <div className="text-right flex flex-col items-end shrink-0">
-                      <span
-                        className={`text-[9px] font-black uppercase px-2 py-0.5 rounded-md border tracking-wider ${
-                          isPending
-                            ? 'bg-amber-400 text-slate-950 border-amber-500'
-                            : isPreparing
-                            ? 'bg-blue-600 text-white border-blue-600'
-                            : isReady
-                            ? 'bg-emerald-600 text-white border-emerald-600'
-                            : 'bg-slate-200 text-slate-700 border-slate-300'
-                        }`}
-                      >
-                        {isPreparing ? 'Cooking' : order.status}
-                      </span>
-                      <span
-                        className={`text-[10px] font-bold font-mono mt-0.5 ${
-                          isDelayed ? 'text-rose-600 animate-pulse' : 'text-slate-500'
-                        }`}
-                      >
-                        {elapsed}m ago
-                      </span>
-                    </div>
-                  </div>
-
-                  {/* Customer / Party Note if provided */}
-                  {order.customerName && (
-                    <div className="px-3 py-1 bg-slate-50/80 border-b border-slate-100 text-[10px] text-slate-600 flex items-center justify-between">
-                      <span>Customer: <strong className="text-slate-900">{order.customerName}</strong></span>
-                      {order.partyName && (
-                        <span className="text-emerald-700 font-semibold">{order.partyName}</span>
-                      )}
-                    </div>
-                  )}
-
-                  {/* Special Chef Instructions */}
-                  {order.instructions && (
-                    <div className="mx-3 my-1.5 p-2 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-[11px] font-semibold flex items-start gap-1.5">
-                      <span className="text-amber-700 font-bold shrink-0">Note:</span>
-                      <span>{order.instructions}</span>
-                    </div>
-                  )}
-
-                  {/* Partial Readiness Progress Banner */}
-                  {(() => {
-                    const totalItems = order.items?.length || 0;
-                    const readyItems = (order.items || []).filter((i) => i.status === 'Ready').length;
-                    const deliveredItems = (order.items || []).filter((i) => i.status === 'Delivered').length;
-                    if (readyItems > 0 && readyItems + deliveredItems < totalItems) {
-                      return (
-                        <div className="mx-3 my-1.5 p-2 rounded-xl bg-emerald-600 text-white text-[11px] font-bold flex items-center justify-between shadow-2xs animate-pulse">
-                          <span className="flex items-center gap-1.5">
-                            <CheckCircle2 className="w-3.5 h-3.5 text-emerald-200" />
-                            <span>{readyItems} of {totalItems} Ready!</span>
-                          </span>
-                          <span className="text-[9px] font-mono bg-emerald-800 px-1.5 py-0.2 rounded-md">
-                            Waiters alerted
-                          </span>
-                        </div>
-                      );
-                    }
-                    return null;
-                  })()}
-
-                  {/* Itemized Dish Checklist with Individual Status & Ready Actions */}
-                  <div className="p-3 flex-1 space-y-1.5">
-                    <div className="flex items-center justify-between text-[10px] font-bold text-slate-500 pb-0.5">
-                      <span>Order Items ({order.items?.length || 0})</span>
-                      <span className="text-[10px] text-slate-400">Mark ready per dish</span>
-                    </div>
-
-                    {(order.items || []).map((item, idx) => {
-                      const itemStatus: OrderStatus =
-                        item.status ||
-                        (order.status === 'Ready'
-                          ? 'Ready'
-                          : order.status === 'Delivered'
-                          ? 'Delivered'
-                          : order.status === 'Preparing'
-                          ? 'Preparing'
-                          : 'Pending');
-                      const isItemReady = itemStatus === 'Ready';
-                      const isItemDelivered = itemStatus === 'Delivered';
-                      const isItemPreparing = itemStatus === 'Preparing';
-                      const isItemPending = itemStatus === 'Pending';
-
-                      return (
-                        <div
-                          key={idx}
-                          className={`p-2 rounded-xl border transition-all ${
-                            isItemReady
-                              ? 'bg-emerald-50/90 border-emerald-300 ring-1 ring-emerald-200 shadow-2xs'
-                              : isItemDelivered
-                              ? 'bg-slate-50 border-slate-200 opacity-60'
-                              : isItemPreparing
-                              ? 'bg-blue-50/70 border-blue-200'
-                              : 'bg-white border-slate-200/90'
-                          }`}
-                        >
-                          <div className="flex items-center justify-between gap-1.5">
-                            <div className="flex items-center gap-1.5 min-w-0">
-                              <span className="w-5 h-5 rounded-md bg-slate-900 text-white font-black text-[10px] flex items-center justify-center shrink-0">
-                                {item.quantity}×
-                              </span>
-                              <div className="min-w-0">
-                                <p className="font-bold text-slate-900 text-xs truncate">
-                                  {item.name}
-                                </p>
-                                <div className="flex items-center gap-1">
-                                  {item.round && item.round > 1 && (
-                                    <span className="text-[9px] font-black px-1.5 py-0.2 rounded bg-purple-100 text-purple-800">
-                                      Round {item.round}
-                                    </span>
-                                  )}
-                                  {item.variant && item.variant !== 'Regular' && (
-                                    <span className="text-[9px] text-slate-400 font-medium">
-                                      {item.variant}
-                                    </span>
-                                  )}
-                                </div>
-                              </div>
-                            </div>
-
-                            {/* Status Pill */}
-                            <div className="flex items-center gap-1 shrink-0">
-                              {isItemReady && (
-                                <span className="px-1.5 py-0.5 rounded bg-emerald-600 text-white font-black text-[9px] flex items-center gap-1 animate-pulse">
-                                  <CheckCircle2 className="w-2.5 h-2.5" />
-                                  <span>READY</span>
-                                </span>
-                              )}
-                              {isItemPreparing && (
-                                <span className="px-1.5 py-0.5 rounded bg-blue-100 text-blue-800 font-bold text-[9px] flex items-center gap-1 border border-blue-200">
-                                  <Flame className="w-2.5 h-2.5 text-blue-600" />
-                                  <span>Cooking</span>
-                                </span>
-                              )}
-                              {isItemPending && (
-                                <span className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-900 font-bold text-[9px] border border-amber-200">
-                                  Queued
-                                </span>
-                              )}
-                              {isItemDelivered && (
-                                <span className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 font-semibold text-[9px] flex items-center gap-1">
-                                  <Check className="w-2.5 h-2.5 text-slate-500" />
-                                  <span>Served</span>
-                                </span>
-                              )}
-                            </div>
-                          </div>
-
-                          {/* Item Action Controls */}
-                          {!isItemDelivered && (
-                            <div className="mt-1.5 pt-1.5 border-t border-slate-100 flex items-center justify-between gap-1">
-                              <span className="text-[9px] text-slate-400 font-medium">
-                                {isItemReady
-                                  ? 'Waiter alerted'
-                                  : isItemPreparing
-                                  ? 'Cooking'
-                                  : 'Queued'}
-                              </span>
-
-                              <div className="flex items-center gap-1">
-                                {isItemPending && (
-                                  <button
-                                    onClick={() => updateOrderItemStatus(order.id, idx, 'Preparing')}
-                                    className="px-2 py-0.5 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-700 font-bold text-[10px] border border-blue-200 flex items-center gap-1 cursor-pointer"
-                                  >
-                                    <Flame className="w-2.5 h-2.5" />
-                                    <span>Cook</span>
-                                  </button>
-                                )}
-
-                                {!isItemReady ? (
-                                  <button
-                                    onClick={() => updateOrderItemStatus(order.id, idx, 'Ready')}
-                                    className="px-2 py-0.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-black text-[10px] shadow-2xs flex items-center gap-1 cursor-pointer active:scale-95"
-                                  >
-                                    <CheckCircle2 className="w-3 h-3" />
-                                    <span>Ready for Waiter</span>
-                                  </button>
-                                ) : (
-                                  <button
-                                    onClick={() => updateOrderItemStatus(order.id, idx, 'Preparing')}
-                                    className="px-1.5 py-0.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-600 text-[9px] font-semibold cursor-pointer"
-                                  >
-                                    Undo
-                                  </button>
-                                )}
-                              </div>
-                            </div>
-                          )}
-                        </div>
-                      );
-                    })}
-                  </div>
-
-                  {/* Batch Actions & Overall Ticket Actions */}
-                  <div className="p-2.5 border-t border-slate-100 bg-slate-50/70 space-y-1.5">
-                    <div className="flex items-center gap-1.5">
-                      {!isReady && !isDelivered && (
-                        <button
-                          onClick={() => {
-                            (order.items || []).forEach((_, i) => updateOrderItemStatus(order.id, i, 'Ready'));
-                            updateOrderStatus(order.id, 'Ready');
-                            addToast({
-                              title: `All Items Ready!`,
-                              message: `All dishes for ${order.tableName} marked ready for waiter pickup.`,
-                              type: 'success',
-                            });
-                          }}
-                          className="flex-1 py-1.5 px-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-black text-xs flex items-center justify-center gap-1 shadow-2xs cursor-pointer active:scale-98"
-                        >
-                          <CheckCircle2 className="w-3.5 h-3.5" />
-                          <span>Mark All Ready</span>
-                        </button>
-                      )}
-
-                      {isPending && (
-                        <button
-                          onClick={() => {
-                            (order.items || []).forEach((_, i) => updateOrderItemStatus(order.id, i, 'Preparing'));
-                            updateOrderStatus(order.id, 'Preparing');
-                          }}
-                          className="py-1.5 px-2.5 rounded-xl bg-blue-100 hover:bg-blue-200 text-blue-800 font-bold text-xs flex items-center gap-1 cursor-pointer"
-                        >
-                          <Flame className="w-3 h-3 text-blue-600" />
-                          <span>Cook All</span>
-                        </button>
-                      )}
-                    </div>
-
-                    {isReady && (
-                      <button
-                        onClick={() => {
-                          updateOrderStatus(order.id, 'Delivered');
-                          addToast({
-                            title: `Order #${order.orderNumber} Delivered`,
-                            message: `Order marked served to ${order.tableName}.`,
-                            type: 'info',
-                          });
-                        }}
-                        className="w-full py-2 px-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-white font-bold text-xs flex items-center justify-center gap-1 border border-slate-700 active:scale-98 cursor-pointer"
-                      >
-                        <Check className="w-3.5 h-3.5 text-emerald-400" />
-                        <span>Confirm All Delivered</span>
-                      </button>
-                    )}
-
-                    {isDelivered && (
-                      <div className="w-full py-0.5 text-center text-[11px] text-slate-500 font-semibold flex items-center justify-center gap-1">
-                        <CheckCircle2 className="w-3 h-3 text-emerald-600" />
-                        <span>Order Complete &amp; Delivered</span>
-                      </div>
-                    )}
-                  </div>
+            {displayedOrders.map((order) => (
+              <div
+                key={order.id}
+                onClick={() => setSelectedOrder(order)}
+                className={`p-4 rounded-2xl border transition-all cursor-pointer hover:shadow-md ${getStatusColor(order.status)}`}
+              >
+                <div className="flex justify-between items-start mb-2">
+                  <span className="text-sm font-black text-slate-900">#{order.orderNumber}</span>
+                  <span className="text-[10px] font-bold px-2 py-0.5 rounded-lg bg-white/50 border border-black/5">{order.status}</span>
                 </div>
-              );
-            })}
+                <div className="text-xs font-bold text-slate-700 mb-1">{order.tableName}</div>
+                <div className="text-[11px] text-slate-500 mb-2">{order.items?.length} items • {getElapsedMinutes(order.createdAt)} mins</div>
+                <div className="text-[11px] font-bold text-emerald-800 truncate">
+                  {order.items?.map((it) => `${it.quantity}x ${it.name}`).join(', ')}
+                </div>
+              </div>
+            ))}
           </div>
         )}
       </main>
+
+      {/* Order Details Modal */}
+      {selectedOrder && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm">
+          <div className="bg-white rounded-2xl p-5 w-full max-w-sm space-y-4">
+            <h3 className="text-lg font-bold">Order #{selectedOrder.orderNumber} Details</h3>
+            <p className="text-sm text-slate-600">Table: {selectedOrder.tableName}</p>
+            <div className="space-y-2 border-t pt-2">
+              {selectedOrder.items?.map((it, i) => (
+                <div key={i} className="text-sm flex justify-between">
+                  <span>{it.quantity}x {it.name}</span>
+                  <span className="text-xs text-slate-500">{it.status}</span>
+                </div>
+              ))}
+            </div>
+            <div className="flex gap-2 pt-4">
+              <button onClick={() => setSelectedOrder(null)} className="flex-1 px-4 py-2 bg-slate-100 rounded-xl font-bold text-sm">Close</button>
+              <button 
+                onClick={() => {
+                  const nextStatus = selectedOrder.status === 'Pending' ? 'Preparing' : selectedOrder.status === 'Preparing' ? 'Ready' : 'Delivered';
+                  updateOrderStatus(selectedOrder.id, nextStatus);
+                  setSelectedOrder(null);
+                }}
+                className="flex-1 px-4 py-2 bg-emerald-600 text-white rounded-xl font-bold text-sm"
+              >
+                Mark {selectedOrder.status === 'Pending' ? 'Preparing' : selectedOrder.status === 'Preparing' ? 'Ready' : 'Delivered'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };
