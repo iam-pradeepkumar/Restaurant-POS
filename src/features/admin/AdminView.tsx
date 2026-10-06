@@ -2095,39 +2095,40 @@ export const AdminView: React.FC = () => {
     <div className="min-h-screen bg-[#F3FAF6] flex text-slate-800 font-sans selection:bg-emerald-100">
       {/* ================= LEFT SIDEBAR (as designed) ================= */}
       {/* Desktop Sidebar */}
-      <aside className="w-72 bg-white border-r border-slate-200/90 hidden lg:flex flex-col justify-between p-5 shrink-0 sticky top-0 h-screen min-h-screen overflow-y-auto">
-        <div className="space-y-5">
+      <aside className="w-72 bg-white border-r border-slate-200/90 hidden lg:flex flex-col justify-between p-6 shrink-0 sticky top-0 h-screen min-h-screen overflow-y-auto select-none">
+        <div className="space-y-6">
           {/* Logo & Brand */}
-          <div className="flex items-center gap-3 px-2 py-2">
+          <div className="flex items-center gap-3 px-2 py-2.5">
             <BrandLogo
               logoUrl={settings.logoUrl}
               alt={settings.restaurantName || 'Logo'}
-              className="w-11 h-11 rounded-2xl bg-emerald-50 border border-emerald-200 flex items-center justify-center text-emerald-600 shadow-2xs overflow-hidden shrink-0"
-              fallbackIcon={<Sprout className="w-6 h-6 text-emerald-600" />}
+              className="w-12 h-12 rounded-2xl bg-emerald-50 border border-emerald-200 flex items-center justify-center text-emerald-600 shadow-2xs overflow-hidden shrink-0"
+              fallbackIcon={<Sprout className="w-7 h-7 text-emerald-600" />}
             />
             <div className="min-w-0">
-              <h1 className="text-sm font-black text-slate-900 leading-tight truncate">
+              <h1 className="text-base font-black text-slate-900 leading-tight truncate">
                 {settings.restaurantName}
               </h1>
-              <p className="text-[11px] font-medium text-emerald-600 truncate">{settings.tagline}</p>
+              <p className="text-xs font-medium text-emerald-600 truncate">{settings.tagline}</p>
             </div>
           </div>
 
           {/* Navigation Links */}
-          <nav className="space-y-1.5">
+          <nav className="space-y-2">
             {navItems.map((item) => {
               const isActive = activeTab === item.id;
               return (
                 <button
                   key={item.id}
                   onClick={() => setActiveTab(item.id)}
-                  className={`w-full flex items-center justify-between px-4 py-3 rounded-2xl text-xs font-bold transition-all cursor-pointer select-none focus:outline-none focus:ring-0 focus-visible:outline-none active:outline-none ${
+                  className={`w-full flex items-center justify-between px-4 py-3.5 rounded-2xl text-[13px] font-bold transition-all cursor-pointer select-none outline-none focus:outline-none focus:ring-0 focus-visible:outline-none focus-visible:ring-0 active:outline-none ring-0 border ${
                     isActive
-                      ? 'bg-emerald-50 text-emerald-800 shadow-2xs font-black border border-emerald-200/80'
-                      : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'
+                      ? 'bg-emerald-50 text-emerald-800 shadow-2xs font-black border-emerald-200/90'
+                      : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900 border-transparent'
                   }`}
+                  style={{ WebkitTapHighlightColor: 'transparent', outline: 'none' }}
                 >
-                  <div className="flex items-center gap-3">
+                  <div className="flex items-center gap-3.5">
                     <span className={isActive ? 'text-emerald-600' : 'text-slate-400'}>
                       {item.icon}
                     </span>
@@ -2144,7 +2145,7 @@ export const AdminView: React.FC = () => {
 
         {/* Sidebar Footer */}
         <div className="pt-4 border-t border-slate-100 space-y-2">
-          <div className="p-3 bg-slate-50 rounded-2xl border border-slate-200/80 flex items-center justify-between">
+          <div className="p-3.5 bg-slate-50 rounded-2xl border border-slate-200/80 flex items-center justify-between">
             <div className="min-w-0">
               <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">Logged In As</span>
               <span className="text-xs font-bold text-slate-900 truncate block">{currentUser?.name || 'Administrator'}</span>
@@ -2152,9 +2153,10 @@ export const AdminView: React.FC = () => {
             <button
               onClick={logout}
               title="Sign Out"
-              className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-xl transition-colors cursor-pointer"
+              className="p-2 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-xl transition-colors cursor-pointer outline-none focus:outline-none focus:ring-0"
+              style={{ WebkitTapHighlightColor: 'transparent', outline: 'none' }}
             >
-              <LogOut className="w-4 h-4" />
+              <LogOut className="w-4.5 h-4.5" />
             </button>
           </div>
         </div>
@@ -2162,28 +2164,28 @@ export const AdminView: React.FC = () => {
 
       {/* Mobile Drawer */}
       {mobileSidebarOpen && (
-        <div className="fixed inset-0 z-50 flex lg:hidden bg-slate-900/50 backdrop-blur-xs">
-          <div className="w-64 bg-white p-4 flex flex-col justify-between h-full animate-in slide-in-from-left duration-200">
+        <div className="fixed inset-0 z-50 flex lg:hidden bg-slate-900/50 backdrop-blur-xs select-none">
+          <div className="w-64 bg-white p-5 flex flex-col justify-between h-full animate-in slide-in-from-left duration-200">
             <div>
               <div className="flex items-center justify-between pb-4 border-b border-slate-100">
                 <div className="flex items-center gap-2.5">
                   <BrandLogo
                     logoUrl={settings.logoUrl}
                     alt={settings.restaurantName || 'Logo'}
-                    className="w-7 h-7 rounded-lg bg-emerald-50 border border-emerald-200 flex items-center justify-center text-emerald-600 overflow-hidden shrink-0"
+                    className="w-8 h-8 rounded-xl bg-emerald-50 border border-emerald-200 flex items-center justify-center text-emerald-600 overflow-hidden shrink-0"
                     fallbackIcon={<Sprout className="w-5 h-5 text-emerald-600" />}
                   />
                   <span className="font-bold text-sm text-slate-900">{settings.restaurantName || 'Vaa Nanba'}</span>
                 </div>
                 <button
                   onClick={() => setMobileSidebarOpen(false)}
-                  className="p-1.5 text-slate-400 hover:text-slate-600"
+                  className="p-1.5 text-slate-400 hover:text-slate-600 outline-none focus:outline-none"
                 >
                   <X className="w-5 h-5" />
                 </button>
               </div>
 
-              <nav className="space-y-1 mt-4">
+              <nav className="space-y-1.5 mt-4">
                 {navItems.map((item) => (
                   <button
                     key={item.id}
@@ -2191,11 +2193,12 @@ export const AdminView: React.FC = () => {
                       setActiveTab(item.id);
                       setMobileSidebarOpen(false);
                     }}
-                    className={`w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-xs font-semibold transition-all ${
+                    className={`w-full flex items-center gap-3 px-3.5 py-3 rounded-xl text-xs font-bold transition-all cursor-pointer outline-none focus:outline-none focus:ring-0 select-none ${
                       activeTab === item.id
-                        ? 'bg-emerald-50 text-emerald-800 font-bold'
-                        : 'text-slate-600'
+                        ? 'bg-emerald-50 text-emerald-800 font-black'
+                        : 'text-slate-600 hover:bg-slate-50'
                     }`}
+                    style={{ WebkitTapHighlightColor: 'transparent', outline: 'none' }}
                   >
                     {item.icon}
                     <span>{item.label}</span>
@@ -2204,7 +2207,13 @@ export const AdminView: React.FC = () => {
               </nav>
             </div>
 
-            <Button variant="outline" size="sm" onClick={logout} leftIcon={<LogOut className="w-4 h-4" />}>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={logout}
+              leftIcon={<LogOut className="w-4 h-4" />}
+              className="outline-none focus:outline-none"
+            >
               Sign Out
             </Button>
           </div>
@@ -2290,57 +2299,32 @@ export const AdminView: React.FC = () => {
               </button>
             </div>
 
-            {/* Admin Avatar Dropdown */}
-            <div className="relative">
-              <button
-                onClick={() => setUserDropdownOpen(!userDropdownOpen)}
-                className="flex items-center gap-2.5 bg-slate-50 hover:bg-slate-100 px-3 py-1.5 rounded-xl border border-slate-200 transition-colors cursor-pointer"
-              >
-                <div className="w-7 h-7 rounded-full bg-slate-900 text-white flex items-center justify-center text-xs font-bold">
-                  A
-                </div>
-                <div className="text-left hidden md:block">
-                  <p className="text-xs font-bold text-slate-900 leading-tight">Admin</p>
-                </div>
-                <ChevronDown className="w-3.5 h-3.5 text-slate-400" />
-              </button>
-
-              {userDropdownOpen && (
-                <div className="absolute right-0 mt-2 w-48 bg-white text-slate-800 rounded-xl shadow-xl border border-slate-200 py-1.5 z-50 animate-in fade-in">
-                  <div className="px-3.5 py-2 border-b border-slate-100">
-                    <p className="text-xs font-bold text-slate-900">Priya Sharma</p>
-                    <p className="text-[10px] text-slate-500">Administrator</p>
-                  </div>
-                  <button
-                    onClick={() => {
-                      setUserDropdownOpen(false);
-                      setActiveTab('settings');
-                    }}
-                    className="w-full text-left px-3.5 py-2 text-xs text-slate-700 hover:bg-slate-50 cursor-pointer"
-                  >
-                    Settings
-                  </button>
-                  <button
-                    onClick={() => {
-                      setUserDropdownOpen(false);
-                      logout();
-                    }}
-                    className="w-full text-left px-3.5 py-2 text-xs text-rose-600 hover:bg-rose-50 flex items-center gap-2 cursor-pointer font-medium"
-                  >
-                    <LogOut className="w-3.5 h-3.5" />
-                    Sign Out
-                  </button>
-                </div>
-              )}
+            {/* Admin Profile Badge (Logout is solely in bottom-left sidebar) */}
+            <div
+              onClick={() => setActiveTab('settings')}
+              title="Click to view Settings"
+              className="flex items-center gap-2.5 bg-slate-50 hover:bg-slate-100 px-3.5 py-1.5 rounded-xl border border-slate-200 transition-colors cursor-pointer select-none"
+            >
+              <div className="w-7 h-7 rounded-full bg-emerald-600 text-white flex items-center justify-center text-xs font-bold shadow-2xs">
+                {currentUser?.name?.[0] || 'A'}
+              </div>
+              <div className="text-left hidden md:block">
+                <p className="text-xs font-bold text-slate-900 leading-tight">
+                  {currentUser?.name || 'Admin Manager'}
+                </p>
+                <p className="text-[10px] text-slate-400 font-medium capitalize">
+                  {currentUser?.role || 'Administrator'}
+                </p>
+              </div>
             </div>
           </div>
         </header>
 
         {/* Content Body */}
-        <main className="flex-1 p-6 overflow-y-auto">
+        <main className="flex-1 p-6 overflow-y-auto [scrollbar-gutter:stable]">
           {/* ================= TAB 1: DASHBOARD OVERVIEW ================= */}
           {activeTab === 'dashboard' && (
-            <div className="space-y-6 animate-in fade-in duration-200">
+            <div className="space-y-6">
               {/* 4 KPI Cards (as designed) */}
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
                 <StatCard
@@ -2545,58 +2529,72 @@ export const AdminView: React.FC = () => {
               {/* Bottom Section: 4 Equal Grid Blocks (as in screenshot) */}
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
                 {/* 1. Recent Orders Table */}
-                <div className="bg-white p-5 rounded-2xl border border-slate-200/90 shadow-xs flex flex-col justify-between">
+                <div className="bg-white p-5 rounded-2xl border border-slate-200/90 shadow-xs flex flex-col justify-start min-h-[350px]">
                   <div className="flex items-center justify-between pb-3 border-b border-slate-100">
                     <h3 className="text-sm font-bold text-slate-900">Recent Orders</h3>
-                    <button
-                      onClick={() => setActiveTab('orders')}
-                      className="text-xs text-emerald-600 font-semibold hover:underline cursor-pointer"
-                    >
-                      View All
-                    </button>
+                    {orders.length > 0 && (
+                      <button
+                        onClick={() => setActiveTab('orders')}
+                        className="text-xs text-emerald-600 font-semibold hover:underline cursor-pointer"
+                      >
+                        View All
+                      </button>
+                    )}
                   </div>
 
-                  <div className="divide-y divide-slate-100 my-2 text-xs">
-                    {orders.slice(0, 5).map((ord) => {
-                      const total = ord.items.reduce((s, i) => s + i.price * i.quantity, 0);
-                      const statusStyles: Record<string, string> = {
-                        Pending: 'bg-amber-100 text-amber-800',
-                        Preparing: 'bg-amber-100 text-amber-800',
-                        Ready: 'bg-emerald-100 text-emerald-800',
-                        Delivered: 'bg-blue-100 text-blue-800',
-                      };
+                  {orders.length === 0 ? (
+                    <div className="py-12 flex flex-col items-center justify-center text-center text-slate-400 my-auto">
+                      <div className="w-10 h-10 rounded-xl bg-slate-50 border border-slate-200 flex items-center justify-center mb-2.5 text-slate-400">
+                        <ClipboardList className="w-5 h-5" />
+                      </div>
+                      <p className="text-xs font-bold text-slate-700">No Orders Placed Yet</p>
+                      <p className="text-[11px] text-slate-400 mt-1 max-w-[200px] leading-relaxed">
+                        Orders taken by waiters or billed directly will appear here immediately.
+                      </p>
+                    </div>
+                  ) : (
+                    <div className="divide-y divide-slate-100 my-2 text-xs">
+                      {orders.slice(0, 5).map((ord) => {
+                        const total = ord.items.reduce((s, i) => s + i.price * i.quantity, 0);
+                        const statusStyles: Record<string, string> = {
+                          Pending: 'bg-amber-100 text-amber-800',
+                          Preparing: 'bg-amber-100 text-amber-800',
+                          Ready: 'bg-emerald-100 text-emerald-800',
+                          Delivered: 'bg-blue-100 text-blue-800',
+                        };
 
-                      return (
-                        <div
-                          key={ord.id}
-                          onClick={() => setInspectOrder(ord)}
-                          className="py-2.5 flex items-center justify-between hover:bg-slate-50 cursor-pointer rounded-lg px-1 transition-colors"
-                        >
-                          <div>
-                            <p className="font-bold text-slate-900">#{ord.orderNumber}</p>
-                            <p className="text-[11px] text-slate-400">
-                              {ord.tableName} • {ord.items.length} items
-                            </p>
+                        return (
+                          <div
+                            key={ord.id}
+                            onClick={() => setInspectOrder(ord)}
+                            className="py-2.5 flex items-center justify-between hover:bg-slate-50 cursor-pointer rounded-lg px-1 transition-colors"
+                          >
+                            <div>
+                              <p className="font-bold text-slate-900">#{ord.orderNumber}</p>
+                              <p className="text-[11px] text-slate-400">
+                                {ord.tableName} • {ord.items.length} items
+                              </p>
+                            </div>
+                            <div className="text-right">
+                              <p className="font-bold text-slate-900">{formatINR(total)}</p>
+                              <span
+                                className={`text-[9px] font-bold px-2 py-0.5 rounded-full ${
+                                  statusStyles[ord.status] || 'bg-slate-100 text-slate-700'
+                                }`}
+                              >
+                                {ord.status}
+                              </span>
+                            </div>
                           </div>
-                          <div className="text-right">
-                            <p className="font-bold text-slate-900">{formatINR(total)}</p>
-                            <span
-                              className={`text-[9px] font-bold px-2 py-0.5 rounded-full ${
-                                statusStyles[ord.status] || 'bg-slate-100 text-slate-700'
-                              }`}
-                            >
-                              {ord.status}
-                            </span>
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
+                        );
+                      })}
+                    </div>
+                  )}
 
                   <Button
                     variant="primary"
                     size="sm"
-                    className="w-full text-xs font-semibold mt-2"
+                    className="w-full text-xs font-semibold mt-auto pt-2"
                     onClick={() => setActiveTab('orders')}
                     rightIcon={<ChevronRight className="w-3.5 h-3.5" />}
                   >
@@ -2605,43 +2603,55 @@ export const AdminView: React.FC = () => {
                 </div>
 
                 {/* 2. Top Selling Items */}
-                <div className="bg-white p-5 rounded-2xl border border-slate-200/90 shadow-xs flex flex-col justify-between">
+                <div className="bg-white p-5 rounded-2xl border border-slate-200/90 shadow-xs flex flex-col justify-start min-h-[350px]">
                   <div className="flex items-center justify-between pb-3 border-b border-slate-100">
                     <h3 className="text-sm font-bold text-slate-900">Top Selling Items</h3>
                     <span className="text-[11px] text-slate-400">This month</span>
                   </div>
 
-                  <div className="space-y-3 my-2">
-                    {topSellingDishes.map((dish) => (
-                      <div key={dish.rank} className="space-y-1">
-                        <div className="flex items-center justify-between text-xs">
-                          <div className="flex items-center gap-2">
-                            <span className="w-5 h-5 rounded-full bg-slate-100 text-slate-600 flex items-center justify-center text-[10px] font-bold">
-                              {dish.rank}
-                            </span>
-                            <span className="font-bold text-slate-800 truncate max-w-[110px]">
-                              {dish.name}
-                            </span>
-                          </div>
-                          <span className="font-bold text-slate-900">{formatINR(dish.revenue)}</span>
-                        </div>
-                        <div className="w-full bg-slate-100 h-1.5 rounded-full overflow-hidden">
-                          <div
-                            className="bg-emerald-500 h-full rounded-full"
-                            style={{ width: `${dish.pct}%` }}
-                          />
-                        </div>
+                  {topSellingDishes.length === 0 ? (
+                    <div className="py-12 flex flex-col items-center justify-center text-center text-slate-400 my-auto">
+                      <div className="w-10 h-10 rounded-xl bg-slate-50 border border-slate-200 flex items-center justify-center mb-2.5 text-slate-400">
+                        <UtensilsCrossed className="w-5 h-5" />
                       </div>
-                    ))}
-                  </div>
+                      <p className="text-xs font-bold text-slate-700">No Sales Data Yet</p>
+                      <p className="text-[11px] text-slate-400 mt-1 max-w-[200px] leading-relaxed">
+                        Top dishes will be automatically ranked as orders are completed and billed.
+                      </p>
+                    </div>
+                  ) : (
+                    <div className="space-y-3 my-2">
+                      {topSellingDishes.map((dish) => (
+                        <div key={dish.rank} className="space-y-1">
+                          <div className="flex items-center justify-between text-xs">
+                            <div className="flex items-center gap-2">
+                              <span className="w-5 h-5 rounded-full bg-slate-100 text-slate-600 flex items-center justify-center text-[10px] font-bold">
+                                {dish.rank}
+                              </span>
+                              <span className="font-bold text-slate-800 truncate max-w-[110px]">
+                                {dish.name}
+                              </span>
+                            </div>
+                            <span className="font-bold text-slate-900">{formatINR(dish.revenue)}</span>
+                          </div>
+                          <div className="w-full bg-slate-100 h-1.5 rounded-full overflow-hidden">
+                            <div
+                              className="bg-emerald-500 h-full rounded-full"
+                              style={{ width: `${dish.pct}%` }}
+                            />
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
 
-                  <p className="text-[10px] text-slate-400 text-center pt-2">
+                  <p className="text-[10px] text-slate-400 text-center mt-auto pt-2 border-t border-slate-100">
                     Rankings update automatically based on bill totals
                   </p>
                 </div>
 
                 {/* 3. Low Stock Alert Table */}
-                <div className="bg-white p-5 rounded-2xl border border-slate-200/90 shadow-xs flex flex-col justify-between">
+                <div className="bg-white p-5 rounded-2xl border border-slate-200/90 shadow-xs flex flex-col justify-start min-h-[350px]">
                   <div className="flex items-center justify-between pb-3 border-b border-slate-100">
                     <h3 className="text-sm font-bold text-slate-900">Low Stock Alert</h3>
                     <button
@@ -2652,45 +2662,70 @@ export const AdminView: React.FC = () => {
                     </button>
                   </div>
 
-                  <div className="divide-y divide-slate-100 my-2 text-xs">
-                    {stock.slice(0, 5).map((stk) => {
-                      const isLow = stk.quantity <= stk.alertLevel;
-                      return (
-                        <div key={stk.id} className="py-2.5 flex items-center justify-between">
-                          <div className="flex items-center gap-2.5">
-                            <img
-                              src={stk.image}
-                              alt={stk.name}
-                              className="w-8 h-8 rounded-lg object-cover border border-slate-100"
-                            />
-                            <div>
-                              <p className="font-bold text-slate-900">{stk.name}</p>
-                              <p className="text-[10px] text-slate-400">{stk.category}</p>
+                  {stock.length === 0 ? (
+                    <div className="py-12 flex flex-col items-center justify-center text-center text-slate-400 my-auto">
+                      <div className="w-10 h-10 rounded-xl bg-slate-50 border border-slate-200 flex items-center justify-center mb-2.5 text-slate-400">
+                        <Boxes className="w-5 h-5" />
+                      </div>
+                      <p className="text-xs font-bold text-slate-700">No Inventory Items</p>
+                      <p className="text-[11px] text-slate-400 mt-1 max-w-[200px] leading-relaxed">
+                        Add ingredients and stock items in Stock Management to monitor alert levels.
+                      </p>
+                    </div>
+                  ) : lowStockCount === 0 ? (
+                    <div className="py-12 flex flex-col items-center justify-center text-center text-slate-400 my-auto">
+                      <div className="w-10 h-10 rounded-xl bg-emerald-50 border border-emerald-200 flex items-center justify-center mb-2.5 text-emerald-600">
+                        <CheckCircle2 className="w-5 h-5" />
+                      </div>
+                      <p className="text-xs font-bold text-slate-800">All Stock Levels Healthy</p>
+                      <p className="text-[11px] text-slate-400 mt-1 max-w-[200px] leading-relaxed">
+                        All {stock.length} inventory items are well above their minimum alert levels.
+                      </p>
+                    </div>
+                  ) : (
+                    <div className="divide-y divide-slate-100 my-2 text-xs">
+                      {stock
+                        .filter((stk) => stk.quantity <= stk.alertLevel)
+                        .slice(0, 5)
+                        .map((stk) => {
+                          const isLow = stk.quantity <= stk.alertLevel;
+                          return (
+                            <div key={stk.id} className="py-2.5 flex items-center justify-between">
+                              <div className="flex items-center gap-2.5">
+                                <img
+                                  src={stk.image || 'https://images.unsplash.com/photo-1596040033229-a9821ebd058d?auto=format&fit=crop&w=200&q=80'}
+                                  alt={stk.name}
+                                  className="w-8 h-8 rounded-lg object-cover border border-slate-100"
+                                />
+                                <div>
+                                  <p className="font-bold text-slate-900">{stk.name}</p>
+                                  <p className="text-[10px] text-slate-400">{stk.category}</p>
+                                </div>
+                              </div>
+                              <div className="text-right">
+                                <p className="font-bold text-slate-900">
+                                  {stk.quantity} {stk.unit}
+                                </p>
+                                <span
+                                  className={`text-[9px] font-bold px-1.5 py-0.5 rounded-full ${
+                                    isLow
+                                      ? 'bg-rose-100 text-rose-700'
+                                      : 'bg-emerald-100 text-emerald-700'
+                                  }`}
+                                >
+                                  {isLow ? 'Low Stock' : 'In Stock'}
+                                </span>
+                              </div>
                             </div>
-                          </div>
-                          <div className="text-right">
-                            <p className="font-bold text-slate-900">
-                              {stk.quantity} {stk.unit}
-                            </p>
-                            <span
-                              className={`text-[9px] font-bold px-1.5 py-0.5 rounded-full ${
-                                isLow
-                                  ? 'bg-rose-100 text-rose-700'
-                                  : 'bg-emerald-100 text-emerald-700'
-                              }`}
-                            >
-                              {isLow ? 'Low Stock' : 'In Stock'}
-                            </span>
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
+                          );
+                        })}
+                    </div>
+                  )}
 
                   <Button
                     variant="outline"
                     size="sm"
-                    className="w-full text-xs font-semibold mt-2"
+                    className="w-full text-xs font-semibold mt-auto pt-2"
                     onClick={() => setActiveTab('stock')}
                   >
                     Restock Inventory
@@ -2698,44 +2733,56 @@ export const AdminView: React.FC = () => {
                 </div>
 
                 {/* 4. Recent Activities Feed (as in screenshot) */}
-                <div className="bg-white p-5 rounded-2xl border border-slate-200/90 shadow-xs flex flex-col justify-between">
+                <div className="bg-white p-5 rounded-2xl border border-slate-200/90 shadow-xs flex flex-col justify-start min-h-[350px]">
                   <div className="flex items-center justify-between pb-3 border-b border-slate-100">
                     <h3 className="text-sm font-bold text-slate-900">Recent Activities</h3>
                     <span className="text-[10px] text-slate-400">Live feed</span>
                   </div>
 
-                  <div className="space-y-3.5 my-2">
-                    {activities.slice(0, 6).map((act) => {
-                      const nodeIcons = {
-                        order: <ClipboardList className="w-3.5 h-3.5 text-emerald-600" />,
-                        stock: <Boxes className="w-3.5 h-3.5 text-blue-600" />,
-                        menu: <UtensilsCrossed className="w-3.5 h-3.5 text-amber-600" />,
-                        staff: <Users2 className="w-3.5 h-3.5 text-purple-600" />,
-                        payment: <DollarSign className="w-3.5 h-3.5 text-emerald-600" />,
-                        table: <Grid className="w-3.5 h-3.5 text-slate-600" />,
-                        whatsapp: <MessageCircle className="w-3.5 h-3.5 text-emerald-600" />,
-                      };
+                  {activities.length === 0 ? (
+                    <div className="py-12 flex flex-col items-center justify-center text-center text-slate-400 my-auto">
+                      <div className="w-10 h-10 rounded-xl bg-slate-50 border border-slate-200 flex items-center justify-center mb-2.5 text-slate-400">
+                        <Clock className="w-5 h-5" />
+                      </div>
+                      <p className="text-xs font-bold text-slate-700">No Recent Activities</p>
+                      <p className="text-[11px] text-slate-400 mt-1 max-w-[200px] leading-relaxed">
+                        Real-time operational events will be logged and displayed here.
+                      </p>
+                    </div>
+                  ) : (
+                    <div className="space-y-3.5 my-2">
+                      {activities.slice(0, 6).map((act) => {
+                        const nodeIcons = {
+                          order: <ClipboardList className="w-3.5 h-3.5 text-emerald-600" />,
+                          stock: <Boxes className="w-3.5 h-3.5 text-blue-600" />,
+                          menu: <UtensilsCrossed className="w-3.5 h-3.5 text-amber-600" />,
+                          staff: <Users2 className="w-3.5 h-3.5 text-purple-600" />,
+                          payment: <DollarSign className="w-3.5 h-3.5 text-emerald-600" />,
+                          table: <Grid className="w-3.5 h-3.5 text-slate-600" />,
+                          whatsapp: <MessageCircle className="w-3.5 h-3.5 text-emerald-600" />,
+                        };
 
-                      return (
-                        <div key={act.id} className="flex items-start gap-2.5 text-xs">
-                          <div className="w-6 h-6 rounded-full bg-slate-50 border border-slate-200 flex items-center justify-center shrink-0 mt-0.5">
-                            {nodeIcons[act.iconType] || <Clock className="w-3.5 h-3.5 text-slate-500" />}
-                          </div>
-                          <div className="flex-1 min-w-0">
-                            <div className="flex items-center justify-between gap-1">
-                              <p className="font-bold text-slate-900 truncate">{act.title}</p>
-                              <span className="text-[10px] text-slate-400 font-mono shrink-0">
-                                {formatTimeFromIso(act.timestamp)}
-                              </span>
+                        return (
+                          <div key={act.id} className="flex items-start gap-2.5 text-xs">
+                            <div className="w-6 h-6 rounded-full bg-slate-50 border border-slate-200 flex items-center justify-center shrink-0 mt-0.5">
+                              {nodeIcons[act.iconType] || <Clock className="w-3.5 h-3.5 text-slate-500" />}
                             </div>
-                            <p className="text-[11px] text-slate-500 leading-tight">{act.description}</p>
+                            <div className="flex-1 min-w-0">
+                              <div className="flex items-center justify-between gap-1">
+                                <p className="font-bold text-slate-900 truncate">{act.title}</p>
+                                <span className="text-[10px] text-slate-400 font-mono shrink-0">
+                                  {formatTimeFromIso(act.timestamp)}
+                                </span>
+                              </div>
+                              <p className="text-[11px] text-slate-500 leading-tight">{act.description}</p>
+                            </div>
                           </div>
-                        </div>
-                      );
-                    })}
-                  </div>
+                        );
+                      })}
+                    </div>
+                  )}
 
-                  <p className="text-[10px] text-slate-400 text-center pt-2">
+                  <p className="text-[10px] text-slate-400 text-center mt-auto pt-2 border-t border-slate-100">
                     Synced in realtime via BroadcastChannel
                   </p>
                 </div>
@@ -2745,7 +2792,7 @@ export const AdminView: React.FC = () => {
 
           {/* ================= TAB 2: MENU MANAGEMENT ================= */}
           {activeTab === 'menu' && (
-            <div className="space-y-4 animate-in fade-in duration-200">
+            <div className="space-y-4">
               <div className="flex flex-col sm:flex-row items-center justify-between gap-3 bg-white p-4 rounded-2xl border border-slate-200/90 shadow-xs">
                 <div className="relative w-full sm:w-72">
                   <Search className="w-4 h-4 text-slate-400 absolute left-3 top-3 pointer-events-none" />
@@ -2895,7 +2942,7 @@ export const AdminView: React.FC = () => {
 
           {/* ================= TAB 3: ORDERS CENTRAL ================= */}
           {activeTab === 'orders' && (
-            <div className="space-y-4 animate-in fade-in duration-200">
+            <div className="space-y-4">
               {/* Header with Timeframe selector, Status Filters & Export */}
               <div className="bg-white p-4 rounded-2xl border border-slate-200/90 shadow-xs space-y-3">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -3176,7 +3223,7 @@ export const AdminView: React.FC = () => {
 
           {/* ================= TAB: FOOD REPORTS & KITCHEN PERFORMANCE ================= */}
           {activeTab === 'food-reports' && (
-            <div className="space-y-6 animate-in fade-in duration-200">
+            <div className="space-y-6">
               {/* Header with timeframe and export */}
               <div className="bg-white p-4 rounded-2xl border border-slate-200/90 shadow-xs space-y-3">
                 <div className="flex flex-col sm:flex-row items-center justify-between gap-3">
@@ -3500,7 +3547,7 @@ export const AdminView: React.FC = () => {
 
           {/* ================= TAB 4: TABLES MANAGEMENT ================= */}
           {activeTab === 'tables' && (
-            <div className="space-y-4 animate-in fade-in duration-200">
+            <div className="space-y-4">
               {/* Header with Create Table Action */}
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white p-5 rounded-2xl border border-slate-200/90 shadow-xs">
                 <div>
@@ -3730,7 +3777,7 @@ export const AdminView: React.FC = () => {
 
           {/* ================= TAB 5: STOCK MANAGEMENT ================= */}
           {activeTab === 'stock' && (
-            <div className="space-y-5 animate-in fade-in duration-200">
+            <div className="space-y-5">
               {/* Header & KPI Summary */}
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                 <div className="bg-white p-4 rounded-2xl border border-slate-200/90 shadow-2xs">
@@ -4213,7 +4260,7 @@ export const AdminView: React.FC = () => {
 
           {/* ================= TAB 6: STAFF MANAGEMENT ================= */}
           {activeTab === 'staff' && (
-            <div className="space-y-5 animate-in fade-in duration-200">
+            <div className="space-y-5">
               {/* Staff Stats Summary */}
               <div className="grid grid-cols-2 sm:grid-cols-6 gap-3">
                 <div className="bg-white p-4 rounded-2xl border border-slate-200/90 shadow-2xs">
@@ -4467,7 +4514,7 @@ export const AdminView: React.FC = () => {
 
           {/* ================= TAB 7: REPORTS & ANALYTICS ================= */}
           {activeTab === 'reports' && (
-            <div className="space-y-6 animate-in fade-in duration-200">
+            <div className="space-y-6">
               {/* Report Header & Advanced Timeframe Filter */}
               <div className="bg-white p-5 sm:p-6 rounded-3xl border border-slate-200/90 shadow-xs space-y-4">
                 <div className="flex flex-col lg:flex-row items-start lg:items-center justify-between gap-4">
@@ -5399,7 +5446,7 @@ export const AdminView: React.FC = () => {
 
           {/* ================= TAB 8: SETTINGS ================= */}
           {activeTab === 'settings' && (
-            <div className="max-w-3xl space-y-6 animate-in fade-in duration-200">
+            <div className="max-w-3xl space-y-6">
               {/* Card 1: Restaurant Branding & Logo */}
               <div className="bg-white p-6 rounded-2xl border border-slate-200/90 shadow-xs space-y-5">
                 <div>

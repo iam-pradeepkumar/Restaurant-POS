@@ -214,44 +214,6 @@ const STORAGE_KEYS = {
 const RestaurantContext = createContext<RestaurantContextType | undefined>(undefined);
 
 export const RestaurantProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  // One-time fresh test environment preparation: clear any lingering test orders, menu, stock so user has a clean slate
-  if (typeof window !== 'undefined') {
-    const FRESH_TEST_KEY = 'vaa_nanba_fresh_clean_v50';
-    if (!localStorage.getItem(FRESH_TEST_KEY)) {
-      localStorage.setItem(FRESH_TEST_KEY, 'ready');
-      localStorage.removeItem(STORAGE_KEYS.ORDERS);
-      localStorage.removeItem(STORAGE_KEYS.BILLS);
-      localStorage.removeItem(STORAGE_KEYS.PAYMENTS);
-      localStorage.removeItem(STORAGE_KEYS.CANCELLATIONS);
-      localStorage.removeItem(STORAGE_KEYS.CONSUMPTIONS);
-      localStorage.removeItem(STORAGE_KEYS.EXPENSES);
-      localStorage.removeItem(STORAGE_KEYS.RESTOCK);
-      localStorage.removeItem(STORAGE_KEYS.ACTIVITIES);
-      localStorage.removeItem(STORAGE_KEYS.CARTS);
-      localStorage.removeItem(STORAGE_KEYS.CART_INSTRUCTIONS);
-      localStorage.removeItem(STORAGE_KEYS.MENU);
-      localStorage.removeItem(STORAGE_KEYS.STOCK);
-      localStorage.setItem(STORAGE_KEYS.TABLES, JSON.stringify(INITIAL_TABLES));
-      localStorage.setItem(STORAGE_KEYS.MENU, JSON.stringify([]));
-      localStorage.setItem(STORAGE_KEYS.STOCK, JSON.stringify([]));
-      localStorage.setItem(STORAGE_KEYS.STAFF, JSON.stringify(INITIAL_STAFF));
-
-      // Asynchronously purge remote Firestore collections to delete any old documents
-      try {
-        wipeAllFirestoreCollections().then(() => {
-          batchSaveDocuments('tables', INITIAL_TABLES);
-          batchSaveDocuments('staff', INITIAL_STAFF);
-          saveDocument('settings', 'main', INITIAL_SETTINGS as unknown as Record<string, unknown>);
-        }).catch(() => {});
-      } catch {}
-
-      // Reset server store
-      try {
-        fetch('/api/reset-all', { method: 'POST' }).catch(() => {});
-      } catch {}
-    }
-  }
-
   const [currentUser, setCurrentUserState] = useState<User | null>(() => {
     try {
       const stored = localStorage.getItem(STORAGE_KEYS.USER);
