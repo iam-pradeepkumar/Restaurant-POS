@@ -149,6 +149,7 @@ export const AdminView: React.FC = () => {
     firestoreStatus,
     isCloudConnected,
     refreshServerSync,
+    wipeAllSystemData,
   } = useRestaurant();
 
   const [activeTab, setActiveTab] = useState<AdminTab>('dashboard');
@@ -5441,10 +5442,16 @@ export const AdminView: React.FC = () => {
                   onClick={async () => {
                     if (confirm('Are you absolutely sure you want to reset all restaurant data? This cannot be undone.')) {
                       try {
+                        // 1. Wipe remote Firestore data first
+                        await wipeAllSystemData();
+                        // 2. Wipe server state
                         await fetch('/api/reset-all', { method: 'POST' });
+                        // 3. Force clean local storage and reload
+                        localStorage.clear();
                         addToast({ title: 'System Reset', message: 'All data has been cleared.', type: 'success' });
                         window.location.reload();
-                      } catch {
+                      } catch (err) {
+                        console.error(err);
                         addToast({ title: 'Reset Failed', message: 'Could not perform system reset.', type: 'error' });
                       }
                     }
