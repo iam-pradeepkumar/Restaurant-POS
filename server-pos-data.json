@@ -1,6 +1,6 @@
 {
-  "version": 12,
-  "timestamp": "2026-10-06T04:29:30.447Z",
+  "version": 1,
+  "timestamp": "2026-10-06T15:28:00.000Z",
   "orders": [],
   "bills": [],
   "tables": [
@@ -160,7 +160,7 @@
       "alertLevel": 5,
       "unitPrice": 40,
       "image": "https://images.unsplash.com/photo-1592924357228-91a4daadcfea?auto=format&fit=crop&w=200&q=80",
-      "lastUpdated": "2026-10-05T21:01:20.588Z"
+      "lastUpdated": "2026-10-06T15:28:00.000Z"
     },
     {
       "id": "stock-2",
@@ -171,7 +171,7 @@
       "alertLevel": 5,
       "unitPrice": 35,
       "image": "https://images.unsplash.com/photo-1618512496248-a07fe83aa8cb?auto=format&fit=crop&w=200&q=80",
-      "lastUpdated": "2026-10-05T21:01:20.588Z"
+      "lastUpdated": "2026-10-06T15:28:00.000Z"
     },
     {
       "id": "stock-3",
@@ -182,7 +182,7 @@
       "alertLevel": 4,
       "unitPrice": 220,
       "image": "https://images.unsplash.com/photo-1604503468506-a8da13d82791?auto=format&fit=crop&w=200&q=80",
-      "lastUpdated": "2026-10-05T21:01:20.588Z"
+      "lastUpdated": "2026-10-06T15:28:00.000Z"
     },
     {
       "id": "stock-4",
@@ -193,7 +193,7 @@
       "alertLevel": 3,
       "unitPrice": 320,
       "image": "https://images.unsplash.com/photo-1631452180519-c014fe946bc7?auto=format&fit=crop&w=200&q=80",
-      "lastUpdated": "2026-10-05T21:01:20.588Z"
+      "lastUpdated": "2026-10-06T15:28:00.000Z"
     },
     {
       "id": "stock-5",
@@ -204,7 +204,7 @@
       "alertLevel": 8,
       "unitPrice": 85,
       "image": "https://images.unsplash.com/photo-1586201375761-83865001e31c?auto=format&fit=crop&w=200&q=80",
-      "lastUpdated": "2026-10-05T21:01:20.588Z"
+      "lastUpdated": "2026-10-06T15:28:00.000Z"
     }
   ],
   "menu": [

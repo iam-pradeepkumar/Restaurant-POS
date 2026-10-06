@@ -214,7 +214,7 @@ const RestaurantContext = createContext<RestaurantContextType | undefined>(undef
 export const RestaurantProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   // One-time fresh test environment preparation: clear any lingering test orders so user has a clean slate
   if (typeof window !== 'undefined') {
-    const FRESH_TEST_KEY = 'vaa_nanba_fresh_ready_v10';
+    const FRESH_TEST_KEY = 'vaa_nanba_fresh_ready_v12';
     if (!localStorage.getItem(FRESH_TEST_KEY)) {
       localStorage.setItem(FRESH_TEST_KEY, 'ready');
       localStorage.removeItem(STORAGE_KEYS.ORDERS);
