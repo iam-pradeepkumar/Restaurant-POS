@@ -291,8 +291,39 @@ export const KitchenView: React.FC = () => {
                 </div>
                 <div className="text-xs font-bold text-slate-700 mb-1">{order.tableName}</div>
                 <div className="text-[11px] text-slate-500 mb-2">{order.items?.length} items • {getElapsedMinutes(order.createdAt)} mins</div>
-                <div className="text-[11px] font-bold text-emerald-800 truncate">
-                  {order.items?.map((it) => `${it.quantity}x ${it.name}`).join(', ')}
+                <div className="space-y-1.5 mt-2">
+                  {order.items?.map((it, idx) => {
+                    const itemStatus = it.status || order.status;
+                    return (
+                      <div key={idx} className="flex items-center justify-between text-[11px] bg-white/80 px-2 py-1 rounded-xl border border-slate-200/80">
+                        <span className="font-bold text-slate-800 truncate pr-2">{it.quantity}× {it.name}</span>
+                        <div className="flex items-center gap-1.5 shrink-0" onClick={(e) => e.stopPropagation()}>
+                          <span className={`px-1.5 py-0.5 rounded-md text-[9px] font-bold ${
+                            itemStatus === 'Ready' ? 'bg-emerald-100 text-emerald-800' :
+                            itemStatus === 'Preparing' ? 'bg-blue-100 text-blue-800' :
+                            itemStatus === 'Delivered' ? 'bg-slate-200 text-slate-700' :
+                            'bg-amber-100 text-amber-800'
+                          }`}>
+                            {itemStatus}
+                          </span>
+                          <button
+                            onClick={() => {
+                              const nextStatus = itemStatus === 'Pending' ? 'Preparing' : itemStatus === 'Preparing' ? 'Ready' : 'Delivered';
+                              updateOrderItemStatus(order.id, idx, nextStatus);
+                              addToast({
+                                title: 'Item Status Updated',
+                                message: `${it.name} marked as ${nextStatus}`,
+                                type: 'success',
+                              });
+                            }}
+                            className="px-2 py-0.5 bg-emerald-600 text-white rounded-lg text-[9px] font-bold hover:bg-emerald-700 cursor-pointer"
+                          >
+                            {itemStatus === 'Pending' ? 'Prep' : itemStatus === 'Preparing' ? 'Ready' : 'Done'}
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
                 </div>
               </div>
             ))}
