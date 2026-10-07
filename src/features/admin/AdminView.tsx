@@ -5430,37 +5430,6 @@ export const AdminView: React.FC = () => {
           {/* ================= TAB 8: SETTINGS ================= */}
           {activeTab === 'settings' && (
             <div className="max-w-3xl space-y-6">
-              {/* Hard Reset Button */}
-              <div className="p-6 bg-rose-50 rounded-2xl border border-rose-200 space-y-3">
-                <h4 className="text-sm font-bold text-rose-900">System Reset</h4>
-                <p className="text-xs text-rose-700">
-                  This will permanently clear all orders, menu, stocks, and staff (except the Admin account). This action cannot be undone.
-                </p>
-                <Button
-                  variant="danger"
-                  size="sm"
-                  onClick={async () => {
-                    if (confirm('Are you absolutely sure you want to reset all restaurant data? This cannot be undone.')) {
-                      try {
-                        // 1. Wipe remote Firestore data first
-                        await wipeAllSystemData();
-                        // 2. Wipe server state
-                        await fetch('/api/reset-all', { method: 'POST' });
-                        // 3. Force clean local storage and reload
-                        localStorage.clear();
-                        addToast({ title: 'System Reset', message: 'All data has been cleared.', type: 'success' });
-                        window.location.reload();
-                      } catch (err) {
-                        console.error(err);
-                        addToast({ title: 'Reset Failed', message: 'Could not perform system reset.', type: 'error' });
-                      }
-                    }
-                  }}
-                >
-                  Hard Reset All Data
-                </Button>
-              </div>
-
               {/* Card 1: Restaurant Branding & Logo */}
               <div className="bg-white p-6 rounded-2xl border border-slate-200/90 shadow-xs space-y-5">
                 <div>
