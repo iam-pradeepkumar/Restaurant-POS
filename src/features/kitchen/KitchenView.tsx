@@ -15,6 +15,7 @@ import {
   UtensilsCrossed,
   Filter,
   Sparkles,
+  X,
 } from 'lucide-react';
 import { Badge } from '../../components/common/Badge';
 import { BrandLogo } from '../../components/common/BrandLogo';
@@ -291,36 +292,20 @@ export const KitchenView: React.FC = () => {
                 </div>
                 <div className="text-xs font-bold text-slate-700 mb-1">{order.tableName}</div>
                 <div className="text-[11px] text-slate-500 mb-2">{order.items?.length} items • {getElapsedMinutes(order.createdAt)} mins</div>
-                <div className="space-y-1.5 mt-2">
+                <div className="space-y-1 mt-2">
                   {order.items?.map((it, idx) => {
                     const itemStatus = it.status || order.status;
                     return (
-                      <div key={idx} className="flex items-center justify-between text-[11px] bg-white/80 px-2 py-1 rounded-xl border border-slate-200/80">
+                      <div key={idx} className="flex items-center justify-between text-[11px] bg-white/80 px-2 py-1.5 rounded-xl border border-slate-200/80">
                         <span className="font-bold text-slate-800 truncate pr-2">{it.quantity}× {it.name}</span>
-                        <div className="flex items-center gap-1.5 shrink-0" onClick={(e) => e.stopPropagation()}>
-                          <span className={`px-1.5 py-0.5 rounded-md text-[9px] font-bold ${
-                            itemStatus === 'Ready' ? 'bg-emerald-100 text-emerald-800' :
-                            itemStatus === 'Preparing' ? 'bg-blue-100 text-blue-800' :
-                            itemStatus === 'Delivered' ? 'bg-slate-200 text-slate-700' :
-                            'bg-amber-100 text-amber-800'
-                          }`}>
-                            {itemStatus}
-                          </span>
-                          <button
-                            onClick={() => {
-                              const nextStatus = itemStatus === 'Pending' ? 'Preparing' : itemStatus === 'Preparing' ? 'Ready' : 'Delivered';
-                              updateOrderItemStatus(order.id, idx, nextStatus);
-                              addToast({
-                                title: 'Item Status Updated',
-                                message: `${it.name} marked as ${nextStatus}`,
-                                type: 'success',
-                              });
-                            }}
-                            className="px-2 py-0.5 bg-emerald-600 text-white rounded-lg text-[9px] font-bold hover:bg-emerald-700 cursor-pointer"
-                          >
-                            {itemStatus === 'Pending' ? 'Prep' : itemStatus === 'Preparing' ? 'Ready' : 'Done'}
-                          </button>
-                        </div>
+                        <span className={`px-2 py-0.5 rounded-md text-[10px] font-bold ${
+                          itemStatus === 'Ready' ? 'bg-emerald-100 text-emerald-800' :
+                          itemStatus === 'Preparing' ? 'bg-blue-100 text-blue-800' :
+                          itemStatus === 'Delivered' ? 'bg-slate-200 text-slate-700' :
+                          'bg-amber-100 text-amber-800'
+                        }`}>
+                          {itemStatus}
+                        </span>
                       </div>
                     );
                   })}
@@ -331,31 +316,86 @@ export const KitchenView: React.FC = () => {
         )}
       </main>
 
-      {/* Order Details Modal */}
+      {/* Order Details Modal with Timeline & Status Update Buttons */}
       {selectedOrder && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm">
-          <div className="bg-white rounded-2xl p-5 w-full max-w-sm space-y-4">
-            <h3 className="text-lg font-bold">Order #{selectedOrder.orderNumber} Details</h3>
-            <p className="text-sm text-slate-600">Table: {selectedOrder.tableName}</p>
-            <div className="space-y-2 border-t pt-2">
-              {selectedOrder.items?.map((it, i) => (
-                <div key={i} className="text-sm flex justify-between">
-                  <span>{it.quantity}x {it.name}</span>
-                  <span className="text-xs text-slate-500">{it.status}</span>
-                </div>
-              ))}
+          <div className="bg-white rounded-3xl p-6 w-full max-w-md space-y-4 shadow-2xl">
+            <div className="flex items-center justify-between pb-3 border-b border-slate-100">
+              <div>
+                <h3 className="text-base font-black text-slate-900">Order #{selectedOrder.orderNumber} Timeline &amp; Items</h3>
+                <p className="text-xs text-emerald-700 font-semibold">{selectedOrder.tableName}</p>
+              </div>
+              <button onClick={() => setSelectedOrder(null)} className="p-1 rounded-full text-slate-400 hover:text-slate-600">
+                <X className="w-5 h-5" />
+              </button>
             </div>
-            <div className="flex gap-2 pt-4">
-              <button onClick={() => setSelectedOrder(null)} className="flex-1 px-4 py-2 bg-slate-100 rounded-xl font-bold text-sm">Close</button>
-              <button 
-                onClick={() => {
-                  const nextStatus = selectedOrder.status === 'Pending' ? 'Preparing' : selectedOrder.status === 'Preparing' ? 'Ready' : 'Delivered';
-                  updateOrderStatus(selectedOrder.id, nextStatus);
-                  setSelectedOrder(null);
-                }}
-                className="flex-1 px-4 py-2 bg-emerald-600 text-white rounded-xl font-bold text-sm"
+
+            <div className="space-y-3 max-h-72 overflow-y-auto pr-1">
+              {selectedOrder.items?.map((it, i) => {
+                const itemStatus = it.status || selectedOrder.status;
+                return (
+                  <div key={i} className="p-3 bg-slate-50 rounded-2xl border border-slate-200/80 space-y-2">
+                    <div className="flex items-center justify-between">
+                      <span className="font-bold text-slate-900 text-xs">{it.quantity}× {it.name}</span>
+                      <span className={`px-2 py-0.5 rounded-md text-[10px] font-bold ${
+                        itemStatus === 'Ready' ? 'bg-emerald-100 text-emerald-800' :
+                        itemStatus === 'Preparing' ? 'bg-blue-100 text-blue-800' :
+                        'bg-amber-100 text-amber-800'
+                      }`}>
+                        {itemStatus}
+                      </span>
+                    </div>
+
+                    {/* Timeline & Update Buttons */}
+                    <div className="flex items-center justify-between pt-1 border-t border-slate-200/60">
+                      <div className="text-[10px] text-slate-500 flex items-center gap-1">
+                        <Clock className="w-3 h-3 text-slate-400" />
+                        <span>Timeline: {it.cookingStartedAt ? 'Prep started' : 'In Queue'}</span>
+                      </div>
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          onClick={() => {
+                            updateOrderItemStatus(selectedOrder.id, i, 'Preparing');
+                            setSelectedOrder({
+                              ...selectedOrder,
+                              items: selectedOrder.items.map((item, idx) => idx === i ? { ...item, status: 'Preparing', cookingStartedAt: item.cookingStartedAt || new Date().toISOString() } : item)
+                            });
+                            addToast({ title: 'Item Preparing', message: `${it.name} marked as Preparing`, type: 'info' });
+                          }}
+                          className={`px-3 py-1 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+                            itemStatus === 'Preparing' ? 'bg-blue-600 text-white shadow-xs' : 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-100'
+                          }`}
+                        >
+                          Preparing
+                        </button>
+                        <button
+                          onClick={() => {
+                            updateOrderItemStatus(selectedOrder.id, i, 'Ready');
+                            setSelectedOrder({
+                              ...selectedOrder,
+                              items: selectedOrder.items.map((item, idx) => idx === i ? { ...item, status: 'Ready', readyAt: item.readyAt || new Date().toISOString() } : item)
+                            });
+                            addToast({ title: 'Item Ready!', message: `${it.name} marked as Ready`, type: 'success' });
+                          }}
+                          className={`px-3 py-1 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+                            itemStatus === 'Ready' ? 'bg-emerald-600 text-white shadow-xs' : 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-100'
+                          }`}
+                        >
+                          Ready
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+
+            <div className="pt-2">
+              <button
+                onClick={() => setSelectedOrder(null)}
+                className="w-full py-3 bg-slate-900 hover:bg-slate-800 text-white rounded-2xl font-bold text-xs cursor-pointer shadow-sm"
               >
-                Mark {selectedOrder.status === 'Pending' ? 'Preparing' : selectedOrder.status === 'Preparing' ? 'Ready' : 'Delivered'}
+                Close &amp; Return
               </button>
             </div>
           </div>

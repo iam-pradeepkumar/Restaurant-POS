@@ -701,11 +701,36 @@ export const RestaurantProvider: React.FC<{ children: React.ReactNode }> = ({ ch
             (a, b) => (b.orderNumber || 0) - (a.orderNumber || 0)
           );
           setOrders((prev) => {
-            if (JSON.stringify(prev) === JSON.stringify(sorted)) return prev;
+            const prevMap = new Map(prev.map(o => [o.id, o]));
+            let hasChanges = false;
+            const merged = sorted.map((remoteOrd: Order) => {
+              const localOrd = prevMap.get(remoteOrd.id);
+              if (!localOrd) {
+                hasChanges = true;
+                return remoteOrd;
+              }
+              const remoteTime = new Date(remoteOrd.updatedAt || 0).getTime();
+              const localTime = new Date(localOrd.updatedAt || 0).getTime();
+              if (localTime >= remoteTime) {
+                return localOrd;
+              }
+              hasChanges = true;
+              return remoteOrd;
+            });
+
+            prev.forEach(localOrd => {
+              if (!merged.some(m => m.id === localOrd.id)) {
+                merged.push(localOrd);
+                hasChanges = true;
+              }
+            });
+
+            if (!hasChanges && prev.length === merged.length) return prev;
+            const finalSorted = merged.sort((a, b) => (b.orderNumber || 0) - (a.orderNumber || 0));
             try {
-              localStorage.setItem(STORAGE_KEYS.ORDERS, JSON.stringify(sorted));
+              localStorage.setItem(STORAGE_KEYS.ORDERS, JSON.stringify(finalSorted));
             } catch {}
-            return sorted;
+            return finalSorted;
           });
         }
       }
