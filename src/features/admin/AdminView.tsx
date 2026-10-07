@@ -489,7 +489,7 @@ export const AdminView: React.FC = () => {
   // Reports Filters & Advanced Date Range Selection
   const [reportsTimeframe, setReportsTimeframe] = useState<
     'today' | 'yesterday' | '7days' | 'month' | 'lastMonth' | 'customRange' | 'specificDate' | 'monthly' | 'all'
-  >('all');
+  >('today');
   const [customStartDate, setCustomStartDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [customEndDate, setCustomEndDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [specificDate, setSpecificDate] = useState(() => new Date().toISOString().slice(0, 10));
@@ -5588,52 +5588,7 @@ export const AdminView: React.FC = () => {
                 </div>
               </div>
 
-              {/* Card 2: UPI Payment Configuration */}
-              <div className="bg-white p-6 rounded-2xl border border-slate-200/90 shadow-xs space-y-5">
-                <div>
-                  <h3 className="text-base font-bold text-slate-900 flex items-center gap-2">
-                    <Wallet className="w-5 h-5 text-blue-600" />
-                    UPI Payments Configuration
-                  </h3>
-                  <p className="text-xs text-slate-500">
-                    Configure your UPI VPA handle and Payee name for digital payment accounting and settlement records.
-                  </p>
-                </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-700 mb-1">
-                      UPI VPA ID (Virtual Payment Address)
-                    </label>
-                    <input
-                      type="text"
-                      value={settingsForm.upiId}
-                      onChange={(e) => setSettingsForm({ ...settingsForm, upiId: e.target.value })}
-                      placeholder="e.g. restaurant@okaxis"
-                      className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-900 font-mono font-bold"
-                    />
-                    <span className="text-[10px] text-slate-400 mt-1 block">
-                      Used for payment accounting and digital receipt references.
-                    </span>
-                  </div>
-
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-700 mb-1">
-                      UPI Payee / Business Name
-                    </label>
-                    <input
-                      type="text"
-                      value={settingsForm.upiName}
-                      onChange={(e) => setSettingsForm({ ...settingsForm, upiName: e.target.value })}
-                      placeholder="e.g. Vaa Nanba Restaurant"
-                      className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-900 font-semibold"
-                    />
-                    <span className="text-[10px] text-slate-400 mt-1 block">
-                      Official merchant or registered business name.
-                    </span>
-                  </div>
-                </div>
-              </div>
 
               {/* Card 3: Receipt Settings */}
               <div className="bg-white p-6 rounded-2xl border border-slate-200/90 shadow-xs space-y-4">
