@@ -1532,7 +1532,6 @@ export const AdminView: React.FC = () => {
         const contactInfo = [
           settings.phone ? `Phone: ${settings.phone}` : '',
           settings.address ? `Address: ${settings.address}` : '',
-          settings.gstin ? `GSTIN: ${settings.gstin}` : '',
         ]
           .filter(Boolean)
           .join('   |   ');
@@ -1631,7 +1630,6 @@ export const AdminView: React.FC = () => {
       const contactInfo = [
         settings.phone ? `Phone: ${settings.phone}` : '',
         settings.address ? `Address: ${settings.address}` : '',
-        settings.gstin ? `GSTIN: ${settings.gstin}` : '',
       ].filter(Boolean).join('   |   ');
       doc.text(contactInfo || 'Official Restaurant Management Receipt', 10, 27.5);
 

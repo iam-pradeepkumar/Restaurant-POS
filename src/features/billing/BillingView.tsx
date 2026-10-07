@@ -417,11 +417,7 @@ export const BillingView: React.FC = () => {
       `*${restaurantName.toUpperCase()}*`,
       settings.tagline ? `${settings.tagline.trim()}` : '',
       settings.address ? `Address: ${settings.address.trim()}` : '',
-      settings.phone || settings.gstin
-        ? [settings.phone ? `Phone: ${settings.phone.trim()}` : '', settings.gstin ? `GSTIN: ${settings.gstin.trim()}` : '']
-            .filter(Boolean)
-            .join(' | ')
-        : '',
+      settings.phone ? `Phone: ${settings.phone.trim()}` : '',
       divider,
       `*Bill No:* #${billData.billId.slice(-6).toUpperCase()}`,
       `*Date & Time:* ${dateFormatted} at ${timeFormatted}`,
@@ -435,7 +431,7 @@ export const BillingView: React.FC = () => {
       ...(billData.discountAmount > 0
         ? [`Discount: -Rs.${billData.discountAmount}${billData.discountAuthorizedBy ? ` (Auth: ${billData.discountAuthorizedBy})` : ''}`]
         : []),
-      `GST (${billData.taxPercent}%): Rs.${billData.taxAmount}`,
+
       `*GRAND TOTAL: Rs.${billData.amount}*`,
       divider,
       `*Payment:* PAID via ${billData.paymentMode.toUpperCase()}${
@@ -1728,7 +1724,6 @@ export const BillingView: React.FC = () => {
           <p className="text-[11px] text-black mt-0.5">{settings.tagline}</p>
           <p className="text-[10px] text-black mt-0.5 max-w-[240px] mx-auto">{settings.address}</p>
           <p className="text-[10px] text-black">Ph: {settings.phone}</p>
-          <p className="text-[10px] text-black font-bold mt-0.5">GSTIN: {settings.gstin}</p>
         </div>
 
         {/* Bill Meta */}

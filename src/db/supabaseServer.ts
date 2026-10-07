@@ -8,11 +8,18 @@ const { Pool } = pkg;
 
 const connectionString = process.env.DATABASE_URL || '';
 
-export const pool = connectionString ? new Pool({
+let activePool: any = connectionString ? new Pool({
   connectionString,
   ssl: { rejectUnauthorized: false },
-  connectionTimeoutMillis: 5000,
+  connectionTimeoutMillis: 3000,
 }) : null;
+
+if (activePool) {
+  activePool.on('error', (err: any) => {
+    console.warn('[Server] Supabase pool disconnected. Switching to local persistence.');
+    activePool = null;
+  });
+}
 
 const TABLES = [
   'orders',
@@ -31,12 +38,11 @@ const TABLES = [
 ];
 
 export async function loadStateFromSupabase(): Promise<any | null> {
-  if (!pool) {
-    console.log('[Server] DATABASE_URL not set. Running on local server storage sync.');
+  if (!activePool) {
     return null;
   }
   try {
-    const client = await pool.connect();
+    const client = await activePool.connect();
     try {
       const state: any = {
         version: 1,
@@ -71,15 +77,16 @@ export async function loadStateFromSupabase(): Promise<any | null> {
       client.release();
     }
   } catch (err: any) {
-    console.warn('[Server] Supabase unreachable or unconfigured:', err.message);
+    console.warn('[Server] Supabase unreachable. Using local storage persistence.');
+    activePool = null;
     return null;
   }
 }
 
 export async function persistStateToSupabase(state: any): Promise<void> {
-  if (!pool) return;
+  if (!activePool) return;
   try {
-    const client = await pool.connect();
+    const client = await activePool.connect();
     try {
       await client.query('BEGIN');
       for (const t of TABLES) {
@@ -115,13 +122,15 @@ export async function persistStateToSupabase(state: any): Promise<void> {
         }
       }
       await client.query('COMMIT');
-    } catch (err) {
+    } catch (err: any) {
       await client.query('ROLLBACK');
-      console.warn('[Server] Supabase persist failed:', err);
+      console.warn('[Server] Supabase persist disabled due to network error:', err.message);
+      activePool = null;
     } finally {
       client.release();
     }
   } catch (err: any) {
-    console.warn('[Server] Supabase connection error during persist:', err.message);
+    console.warn('[Server] Supabase connection error during persist (switching to local storage):', err.message);
+    activePool = null;
   }
 }
