@@ -5612,57 +5612,16 @@ export const AdminView: React.FC = () => {
                 </div>
               </div>
 
-              {/* Card 3: Taxation & Receipt Settings */}
+              {/* Card 3: Receipt Settings */}
               <div className="bg-white p-6 rounded-2xl border border-slate-200/90 shadow-xs space-y-4">
                 <div>
                   <h3 className="text-base font-bold text-slate-900 flex items-center gap-2">
                     <Receipt className="w-5 h-5 text-purple-600" />
-                    Taxation & Receipt Settings
+                    Receipt Settings
                   </h3>
                   <p className="text-xs text-slate-500">
-                    Configure GSTIN, tax percent, and customer receipt footer text.
+                    Configure customer receipt footer text.
                   </p>
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-700 mb-1">
-                      GSTIN Number
-                    </label>
-                    <input
-                      type="text"
-                      value={settings.gstin}
-                      onChange={(e) => updateSettings({ gstin: e.target.value })}
-                      className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-900 font-mono"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-700 mb-1">
-                      Enable GST
-                    </label>
-                    <div className="flex items-center gap-2 p-2.5 bg-slate-50 border border-slate-200 rounded-xl">
-                      <input
-                        type="checkbox"
-                        checked={settings.isGstEnabled}
-                        onChange={(e) => updateSettings({ isGstEnabled: e.target.checked })}
-                        className="w-4 h-4 text-emerald-600 rounded border-slate-300 focus:ring-emerald-500"
-                      />
-                      <span className="text-xs text-slate-700">Add GST to bills</span>
-                    </div>
-                  </div>
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-700 mb-1">
-                      GST Percent (%)
-                    </label>
-                    <input
-                      type="number"
-                      disabled={!settings.isGstEnabled}
-                      value={settings.isGstEnabled ? settings.gstPercent : 0}
-                      onChange={(e) => updateSettings({ gstPercent: Number(e.target.value) })}
-                      className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-900 font-bold disabled:opacity-50"
-                    />
-                  </div>
                 </div>
 
                 <div>

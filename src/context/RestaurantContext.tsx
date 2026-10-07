@@ -2152,8 +2152,8 @@ export const RestaurantProvider: React.FC<{ children: React.ReactNode }> = ({ ch
             ? (newSubtotal * (Number(existingBill.discountValue) || 0)) / 100
             : (Number(existingBill.discountValue) || 0);
         const taxable = Math.max(0, newSubtotal - discountAmt);
-        const taxAmt = Math.round((taxable * (Number(existingBill.taxPercent) || 5)) / 100);
-        const newTotal = taxable + taxAmt;
+        const taxAmt = 0;
+        const newTotal = taxable;
 
         const updatedBill: Bill = {
           ...existingBill,
@@ -2164,16 +2164,14 @@ export const RestaurantProvider: React.FC<{ children: React.ReactNode }> = ({ ch
           orderIds: updatedOrderIds,
           subtotal: newSubtotal,
           discountAmount: discountAmt,
-          taxAmount: taxAmt,
+          taxAmount: 0,
           total: newTotal,
           notes: instructions || existingBill.notes,
         };
 
         updatedBills = bills.map((b) => (b.id === existingBill.id ? updatedBill : b));
       } else {
-        const taxAmt = settings.isGstEnabled 
-          ? Math.round((orderSubtotal * (Number(settings.gstPercent) || 0)) / 100)
-          : 0;
+        const taxAmt = 0;
         const createdBill: Bill = {
           id: billId,
           tableId,
@@ -2187,9 +2185,9 @@ export const RestaurantProvider: React.FC<{ children: React.ReactNode }> = ({ ch
           discountType: 'flat',
           discountValue: 0,
           discountAmount: 0,
-          taxPercent: settings.isGstEnabled ? settings.gstPercent : 0,
-          taxAmount: taxAmt,
-          total: orderSubtotal + taxAmt,
+          taxPercent: 0,
+          taxAmount: 0,
+          total: orderSubtotal,
           status: 'Open',
           notes: instructions,
         };
@@ -2754,8 +2752,8 @@ export const RestaurantProvider: React.FC<{ children: React.ReactNode }> = ({ ch
       const subtotal = items.reduce((sum, it) => sum + (Number(it.price) || 0) * (Number(it.quantity) || 1), 0);
       const discountAmt = discountDetails ? discountDetails.amount : 0;
       const taxable = Math.max(0, subtotal - discountAmt);
-      const taxAmt = Math.round((taxable * (Number(settings.gstPercent) || 5)) / 100);
-      const total = taxable + taxAmt;
+      const taxAmt = 0;
+      const total = taxable;
 
       const newOrder: Order = {
         id: orderId,
@@ -2793,8 +2791,8 @@ export const RestaurantProvider: React.FC<{ children: React.ReactNode }> = ({ ch
         discountAmount: discountAmt,
         discountAuthorizedBy: discountDetails?.authorizedBy,
         discountReason: discountDetails?.reason,
-        taxPercent: settings.gstPercent,
-        taxAmount: taxAmt,
+        taxPercent: 0,
+        taxAmount: 0,
         total,
         status: 'Open',
         notes: notes || '',
@@ -2951,20 +2949,20 @@ export const RestaurantProvider: React.FC<{ children: React.ReactNode }> = ({ ch
             (sum, ord) => sum + (ord.items || []).reduce((iSum, it) => iSum + it.price * it.quantity, 0),
             0
           );
-          const effectiveTaxPercent = b.taxPercent || settings.gstPercent || 5;
+          const effectiveTaxPercent = 0;
           const discountAmt =
             b.discountType === 'percentage'
               ? Math.round((newSubtotal * (b.discountValue || 0)) / 100)
               : Math.min(newSubtotal, b.discountValue || 0);
           const taxable = Math.max(0, newSubtotal - discountAmt);
-          const taxAmt = Math.round((taxable * effectiveTaxPercent) / 100);
-          const newTotal = taxable + taxAmt;
+          const taxAmt = 0;
+          const newTotal = taxable;
 
           savedBill = {
             ...b,
             subtotal: newSubtotal,
             discountAmount: discountAmt,
-            taxAmount: taxAmt,
+            taxAmount: 0,
             total: newTotal,
             status: newSubtotal === 0 ? 'Paid' : b.status,
           };
@@ -3084,20 +3082,20 @@ export const RestaurantProvider: React.FC<{ children: React.ReactNode }> = ({ ch
             (sum, ord) => sum + (ord.items || []).reduce((iSum, it) => iSum + it.price * it.quantity, 0),
             0
           );
-          const effectiveTaxPercent = b.taxPercent || settings.gstPercent || 5;
+          const effectiveTaxPercent = 0;
           const discountAmt =
             b.discountType === 'percentage'
               ? Math.round((newSubtotal * (b.discountValue || 0)) / 100)
               : Math.min(newSubtotal, b.discountValue || 0);
           const taxable = Math.max(0, newSubtotal - discountAmt);
-          const taxAmt = Math.round((taxable * effectiveTaxPercent) / 100);
-          const newTotal = taxable + taxAmt;
+          const taxAmt = 0;
+          const newTotal = taxable;
 
           savedBill = {
             ...b,
             subtotal: newSubtotal,
             discountAmount: discountAmt,
-            taxAmount: taxAmt,
+            taxAmount: 0,
             total: newTotal,
           };
           return savedBill;

@@ -92,7 +92,6 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({ bill, isOpen, onClos
               <p className="text-[11px] text-slate-600 mt-0.5">{settings.tagline}</p>
               <p className="text-[10px] text-slate-500 mt-1 max-w-[240px] mx-auto">{settings.address}</p>
               <p className="text-[10px] text-slate-500">Ph: {settings.phone}</p>
-              <p className="text-[10px] text-slate-500 font-semibold mt-0.5">GSTIN: {settings.gstin}</p>
             </div>
 
             {/* Bill Meta */}

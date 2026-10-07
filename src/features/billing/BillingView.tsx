@@ -302,16 +302,9 @@ export const BillingView: React.FC = () => {
     : Number(currentBill.discountValue) || 0;
 
   const taxableAmount = Math.max(0, computedSubtotal - discountAmount);
-  const effectiveGstPercent =
-    Number(currentBill?.taxPercent) > 0
-      ? Number(currentBill?.taxPercent)
-      : settings.isGstEnabled
-      ? Number(settings.gstPercent) || 0
-      : 0;
+  const effectiveGstPercent = 0;
 
-  const computedTax = isCurrentTableEmpty
-    ? 0
-    : Math.round((taxableAmount * effectiveGstPercent) / 100);
+  const computedTax = 0;
 
   const computedTotal = isCurrentTableEmpty ? 0 : taxableAmount + computedTax;
 
@@ -515,8 +508,6 @@ export const BillingView: React.FC = () => {
         billId: billToSettle.id,
         tableNumber: currentTable?.number,
         tableName: activeParty ? `${currentTable.name} (${activeParty.partyName})` : currentTable.name,
-        customerName: currentCustName,
-        customerPhone: currentCustPhone,
         amount: computedTotal,
         paymentMode: mode,
         splitCash: details?.splitCashAmount,
@@ -637,8 +628,6 @@ export const BillingView: React.FC = () => {
       const snapData = {
         billId: created.id,
         tableName: 'Direct Counter / Walk-in',
-        customerName: directCustName || 'Walk-in Guest',
-        customerPhone: directCustPhone,
         amount: created.total,
         paymentMode: mode,
         splitCash: details?.splitCashAmount,
@@ -1758,7 +1747,6 @@ export const BillingView: React.FC = () => {
             <span>Time: {formatTimeFromIso(settledBillData?.paidAt || currentBill?.paidAt || new Date().toISOString())}</span>
           </div>
           <div className="flex justify-between">
-            <span>Customer: {customName || detectedCustomerName || settledBillData?.customerName || 'Guest'}</span>
             <span>Cashier: {currentUser?.name || 'Cashier'}</span>
           </div>
         </div>

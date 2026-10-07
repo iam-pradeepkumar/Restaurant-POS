@@ -2,6 +2,7 @@ import express, { Request, Response } from 'express';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import fs from 'fs';
+import { loadStateFromSupabase, persistStateToSupabase } from './src/db/supabaseServer.ts';
 import {
   INITIAL_TABLES,
   INITIAL_STAFF,
@@ -122,12 +123,31 @@ function loadServerState(): ServerState {
 
 let serverState = loadServerState();
 
+// Async load from Supabase on startup
+loadStateFromSupabase().then((supabaseState) => {
+  if (supabaseState) {
+    if (supabaseState.orders?.length > 0 || supabaseState.bills?.length > 0 || supabaseState.staff?.length > 0) {
+      serverState = {
+        ...serverState,
+        ...supabaseState,
+      };
+      console.log('[Server] Successfully loaded state from Supabase PostgreSQL');
+    }
+  }
+}).catch((err) => {
+  console.warn('[Server] Supabase load warning:', err);
+});
+
 function persistServerState() {
   try {
     fs.writeFileSync(DB_FILE, JSON.stringify(serverState, null, 2), 'utf-8');
   } catch (err) {
     console.warn('[Server] Error writing server-pos-data.json:', err);
   }
+  // Persist to Supabase asynchronously
+  persistStateToSupabase(serverState).catch((err) => {
+    console.warn('[Server] Supabase persist warning:', err);
+  });
 }
 
 // Connected SSE clients for instantaneous multi-device push updates
@@ -234,17 +254,6 @@ app.post('/api/sync', (req: Request, res: Response) => {
 
   for (const col of collections) {
     if (updates[col] !== undefined) {
-      // Guard only staff and tables from accidental uninitialized wipe (length === 0) unless explicit wipe
-      if (
-        (col === 'staff' || col === 'tables') &&
-        Array.isArray((serverState as any)[col]) &&
-        (serverState as any)[col].length > 0 &&
-        Array.isArray(updates[col]) &&
-        updates[col].length === 0 &&
-        !isExplicitWipe
-      ) {
-        continue;
-      }
       (serverState as any)[col] = updates[col];
       hasChanges = true;
     }

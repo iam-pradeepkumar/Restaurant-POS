@@ -64,7 +64,7 @@ export async function generateBillImage(params: BillImageParams): Promise<{ data
   ctx.fillText(params.address, width / 2, y);
 
   y += 16;
-  ctx.fillText(`Ph: ${params.phone}  |  GSTIN: ${params.gstin}`, width / 2, y);
+  ctx.fillText(`Ph: ${params.phone}`, width / 2, y);
 
   y += 20;
   // Divider

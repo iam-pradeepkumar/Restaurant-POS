@@ -363,13 +363,11 @@ export const WaiterView: React.FC = () => {
       sum + (o.items || []).reduce((s, it) => s + (Number(it.price) || 0) * (Number(it.quantity) || 1), 0),
     0
   );
-  const totalTableTax = settings.isGstEnabled
-    ? Math.round((totalTableSubtotal * (Number(settings.gstPercent) || 0)) / 100)
-    : 0;
+  const totalTableTax = 0;
   const totalTableAmount = !activeTable || activeTable.status === 'Empty'
     ? 0
     : totalTableSubtotal > 0
-    ? totalTableSubtotal + totalTableTax
+    ? totalTableSubtotal
     : (activeBill?.total || 0);
 
   // Active table seating capacity calculations for sharing
