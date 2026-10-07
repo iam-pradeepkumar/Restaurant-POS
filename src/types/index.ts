@@ -293,6 +293,7 @@ export interface RestaurantSettings {
   phone: string;
   gstin: string;
   gstPercent: number;
+  isGstEnabled: boolean;
   currency: string;
   upiId: string;
   upiName: string;

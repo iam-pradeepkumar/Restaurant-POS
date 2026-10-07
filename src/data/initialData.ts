@@ -18,6 +18,7 @@ export const INITIAL_SETTINGS: RestaurantSettings = {
   phone: '+91 98765 43210',
   gstin: '07AAAAA0000A1Z5',
   gstPercent: 5,
+  isGstEnabled: true,
   currency: '₹',
   upiId: 'vaananba@okaxis',
   upiName: 'Vaa Nanba Restaurant',

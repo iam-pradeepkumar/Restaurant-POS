@@ -5639,13 +5639,28 @@ export const AdminView: React.FC = () => {
 
                   <div>
                     <label className="block text-xs font-semibold text-slate-700 mb-1">
+                      Enable GST
+                    </label>
+                    <div className="flex items-center gap-2 p-2.5 bg-slate-50 border border-slate-200 rounded-xl">
+                      <input
+                        type="checkbox"
+                        checked={settings.isGstEnabled}
+                        onChange={(e) => updateSettings({ isGstEnabled: e.target.checked })}
+                        className="w-4 h-4 text-emerald-600 rounded border-slate-300 focus:ring-emerald-500"
+                      />
+                      <span className="text-xs text-slate-700">Add GST to bills</span>
+                    </div>
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">
                       GST Percent (%)
                     </label>
                     <input
                       type="number"
-                      value={settings.gstPercent}
+                      disabled={!settings.isGstEnabled}
+                      value={settings.isGstEnabled ? settings.gstPercent : 0}
                       onChange={(e) => updateSettings({ gstPercent: Number(e.target.value) })}
-                      className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-900 font-bold"
+                      className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-900 font-bold disabled:opacity-50"
                     />
                   </div>
                 </div>

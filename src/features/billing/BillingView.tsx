@@ -305,9 +305,9 @@ export const BillingView: React.FC = () => {
   const effectiveGstPercent =
     Number(currentBill?.taxPercent) > 0
       ? Number(currentBill?.taxPercent)
-      : Number(settings.gstPercent) > 0
-      ? Number(settings.gstPercent)
-      : 5;
+      : settings.isGstEnabled
+      ? Number(settings.gstPercent) || 0
+      : 0;
 
   const computedTax = isCurrentTableEmpty
     ? 0

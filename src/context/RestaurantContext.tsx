@@ -2171,7 +2171,9 @@ export const RestaurantProvider: React.FC<{ children: React.ReactNode }> = ({ ch
 
         updatedBills = bills.map((b) => (b.id === existingBill.id ? updatedBill : b));
       } else {
-        const taxAmt = Math.round((orderSubtotal * (Number(settings.gstPercent) || 5)) / 100);
+        const taxAmt = settings.isGstEnabled 
+          ? Math.round((orderSubtotal * (Number(settings.gstPercent) || 0)) / 100)
+          : 0;
         const createdBill: Bill = {
           id: billId,
           tableId,
@@ -2185,7 +2187,7 @@ export const RestaurantProvider: React.FC<{ children: React.ReactNode }> = ({ ch
           discountType: 'flat',
           discountValue: 0,
           discountAmount: 0,
-          taxPercent: settings.gstPercent,
+          taxPercent: settings.isGstEnabled ? settings.gstPercent : 0,
           taxAmount: taxAmt,
           total: orderSubtotal + taxAmt,
           status: 'Open',
