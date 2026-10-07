@@ -6,12 +6,13 @@ try {
 import pkg from 'pg';
 const { Pool } = pkg;
 
-const connectionString = process.env.DATABASE_URL || 'postgresql://postgres:vaananbapos%402026@db.ygjuujrbalzqsmgsgoxi.supabase.co:5432/postgres';
+const connectionString = process.env.DATABASE_URL || '';
 
-export const pool = new Pool({
+export const pool = connectionString ? new Pool({
   connectionString,
   ssl: { rejectUnauthorized: false },
-});
+  connectionTimeoutMillis: 5000,
+}) : null;
 
 const TABLES = [
   'orders',
@@ -30,6 +31,10 @@ const TABLES = [
 ];
 
 export async function loadStateFromSupabase(): Promise<any | null> {
+  if (!pool) {
+    console.log('[Server] DATABASE_URL not set. Running on local server storage sync.');
+    return null;
+  }
   try {
     const client = await pool.connect();
     try {
@@ -60,17 +65,19 @@ export async function loadStateFromSupabase(): Promise<any | null> {
           state[t] = res.rows.map((row) => row.data);
         }
       }
+      console.log('[Server] Successfully loaded state from Supabase PostgreSQL');
       return state;
     } finally {
       client.release();
     }
-  } catch (err) {
-    console.error('Failed to load from Supabase:', err);
+  } catch (err: any) {
+    console.warn('[Server] Supabase unreachable or unconfigured:', err.message);
     return null;
   }
 }
 
 export async function persistStateToSupabase(state: any): Promise<void> {
+  if (!pool) return;
   try {
     const client = await pool.connect();
     try {
@@ -88,7 +95,6 @@ export async function persistStateToSupabase(state: any): Promise<void> {
           const items = Array.isArray(state[t]) ? state[t] : [];
           const currentIds = items.map((item: any) => String(item.id)).filter(Boolean);
 
-          // Upsert current items
           for (const item of items) {
             if (item && item.id) {
               await client.query(
@@ -98,7 +104,6 @@ export async function persistStateToSupabase(state: any): Promise<void> {
             }
           }
 
-          // Delete items no longer in state
           if (currentIds.length > 0) {
             await client.query(
               `DELETE FROM ${queryTable} WHERE id NOT IN (${currentIds.map((_, i) => `$${i + 1}`).join(', ')})`,
@@ -112,11 +117,11 @@ export async function persistStateToSupabase(state: any): Promise<void> {
       await client.query('COMMIT');
     } catch (err) {
       await client.query('ROLLBACK');
-      console.error('Failed to persist to Supabase:', err);
+      console.warn('[Server] Supabase persist failed:', err);
     } finally {
       client.release();
     }
-  } catch (err) {
-    console.error('Supabase connection error during persist:', err);
+  } catch (err: any) {
+    console.warn('[Server] Supabase connection error during persist:', err.message);
   }
 }
