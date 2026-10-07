@@ -303,10 +303,8 @@ export const BillingView: React.FC = () => {
 
   const taxableAmount = Math.max(0, computedSubtotal - discountAmount);
   const effectiveGstPercent = 0;
-
   const computedTax = 0;
-
-  const computedTotal = isCurrentTableEmpty ? 0 : taxableAmount + computedTax;
+  const computedTotal = isCurrentTableEmpty ? 0 : taxableAmount;
 
   // Set default cash received when modal opens
   useEffect(() => {
@@ -508,6 +506,8 @@ export const BillingView: React.FC = () => {
         billId: billToSettle.id,
         tableNumber: currentTable?.number,
         tableName: activeParty ? `${currentTable.name} (${activeParty.partyName})` : currentTable.name,
+        customerName: currentCustName,
+        customerPhone: currentCustPhone,
         amount: computedTotal,
         paymentMode: mode,
         splitCash: details?.splitCashAmount,
@@ -628,6 +628,8 @@ export const BillingView: React.FC = () => {
       const snapData = {
         billId: created.id,
         tableName: 'Direct Counter / Walk-in',
+        customerName: directCustName || 'Walk-in Guest',
+        customerPhone: directCustPhone,
         amount: created.total,
         paymentMode: mode,
         splitCash: details?.splitCashAmount,
@@ -1627,19 +1629,12 @@ export const BillingView: React.FC = () => {
                       </div>
                     </div>
 
-                    <div className="flex justify-between text-slate-500">
-                      <span>GST ({effectiveGstPercent}%):</span>
-                      <span className="font-bold text-slate-900">{formatINR(computedTax)}</span>
-                    </div>
                   </div>
 
                   {/* Emerald Total Box */}
                   <div className="bg-emerald-50/90 p-4 rounded-2xl border border-emerald-200 flex flex-col justify-between">
                     <div className="flex items-center justify-between text-xs font-bold text-emerald-950 uppercase tracking-wider">
                       <span>Total Amount Due</span>
-                      <span className="text-[10px] font-bold text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded-full">
-                        GST Included
-                      </span>
                     </div>
                     <div className="text-2xl sm:text-3xl font-black text-emerald-900 mt-1">
                       {formatINR(computedTotal)}
@@ -1747,6 +1742,7 @@ export const BillingView: React.FC = () => {
             <span>Time: {formatTimeFromIso(settledBillData?.paidAt || currentBill?.paidAt || new Date().toISOString())}</span>
           </div>
           <div className="flex justify-between">
+            <span>Customer: {customName || detectedCustomerName || settledBillData?.customerName || 'Guest'}</span>
             <span>Cashier: {currentUser?.name || 'Cashier'}</span>
           </div>
         </div>
@@ -1790,14 +1786,7 @@ export const BillingView: React.FC = () => {
             </div>
           )}
 
-          <div className="flex justify-between">
-            <span>CGST ({(effectiveGstPercent / 2).toFixed(1)}%):</span>
-            <span>{formatINR((settledBillData?.taxAmount || computedTax) / 2)}</span>
-          </div>
-          <div className="flex justify-between">
-            <span>SGST ({(effectiveGstPercent / 2).toFixed(1)}%):</span>
-            <span>{formatINR((settledBillData?.taxAmount || computedTax) / 2)}</span>
-          </div>
+
 
           <div className="flex justify-between text-sm font-black pt-1.5 border-t border-dashed border-slate-400">
             <span>GRAND TOTAL:</span>
@@ -2972,7 +2961,7 @@ export const BillingView: React.FC = () => {
             <div className="p-4 bg-slate-50 border-t border-slate-100 flex flex-col sm:flex-row items-center justify-between gap-3">
               <div className="text-left w-full sm:w-auto">
                 <div className="flex items-center gap-2">
-                  <span className="text-[10px] uppercase font-bold text-slate-500 block">Total (GST {effectiveGstPercent}%)</span>
+                  <span className="text-[10px] uppercase font-bold text-slate-500 block">Total Amount</span>
                   {directDiscountAmount > 0 && (
                     <span className="text-[10px] font-bold text-emerald-700 bg-emerald-100 px-1.5 rounded">
                       Saved {formatINR(directDiscountAmount)}
