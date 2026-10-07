@@ -310,6 +310,14 @@ export const KitchenView: React.FC = () => {
                     );
                   })}
                 </div>
+                {order.instructions && (
+                  <div className="mt-2.5 p-2 bg-amber-50 border border-amber-200 rounded-xl flex items-start gap-1.5 text-amber-900 text-[11px]">
+                    <ChefHat className="w-3.5 h-3.5 text-amber-600 shrink-0 mt-0.5" />
+                    <div>
+                      <span className="font-black">Instructions:</span> {order.instructions}
+                    </div>
+                  </div>
+                )}
               </div>
             ))}
           </div>
@@ -329,6 +337,16 @@ export const KitchenView: React.FC = () => {
                 <X className="w-5 h-5" />
               </button>
             </div>
+
+            {selectedOrder.instructions && (
+              <div className="p-3 bg-amber-50 border border-amber-200 rounded-2xl flex items-start gap-2 text-amber-900 text-xs">
+                <ChefHat className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                <div>
+                  <span className="font-black block uppercase tracking-wider text-[10px] text-amber-800">Chef Instructions / Notes</span>
+                  <p className="font-medium mt-0.5">{selectedOrder.instructions}</p>
+                </div>
+              </div>
+            )}
 
             <div className="space-y-3 max-h-72 overflow-y-auto pr-1">
               {selectedOrder.items?.map((it, i) => {
