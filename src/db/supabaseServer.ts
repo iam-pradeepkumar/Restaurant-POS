@@ -6,7 +6,7 @@ try {
 import pkg from 'pg';
 const { Pool } = pkg;
 
-const connectionString = 'postgresql://postgres:vaananbapos%402026@db.ygjuujrbalzqsmgsgoxi.supabase.co:5432/postgres';
+const connectionString = process.env.DATABASE_URL || 'postgresql://postgres:vaananbapos%402026@db.ygjuujrbalzqsmgsgoxi.supabase.co:5432/postgres';
 
 export const pool = new Pool({
   connectionString,
