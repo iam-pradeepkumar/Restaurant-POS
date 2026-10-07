@@ -1552,7 +1552,7 @@ export const RestaurantProvider: React.FC<{ children: React.ReactNode }> = ({ ch
           discountType: 'flat',
           discountValue: 0,
           discountAmount: 0,
-          taxPercent: settings.gstPercent,
+          taxPercent: 0,
           taxAmount: 0,
           total: 0,
           status: 'Open',
@@ -1623,7 +1623,7 @@ export const RestaurantProvider: React.FC<{ children: React.ReactNode }> = ({ ch
               discountType: 'flat',
               discountValue: 0,
               discountAmount: 0,
-              taxPercent: settings.gstPercent,
+              taxPercent: 0,
               taxAmount: 0,
               total: 0,
               status: 'Open',
@@ -1674,7 +1674,7 @@ export const RestaurantProvider: React.FC<{ children: React.ReactNode }> = ({ ch
           discountType: 'flat',
           discountValue: 0,
           discountAmount: 0,
-          taxPercent: settings.gstPercent,
+          taxPercent: 0,
           taxAmount: 0,
           total: 0,
           status: 'Open',
@@ -2832,15 +2832,12 @@ export const RestaurantProvider: React.FC<{ children: React.ReactNode }> = ({ ch
       let savedBill: Bill | undefined;
       const updatedBills = bills.map((b) => {
         if (b.id === billId) {
-          const effectiveTaxPercent =
-            b.taxPercent !== undefined && b.taxPercent !== null && b.taxPercent > 0
-              ? b.taxPercent
-              : settings.gstPercent || 5;
+          const effectiveTaxPercent = 0;
           const discountAmt =
             type === 'percentage' ? Math.round((b.subtotal * value) / 100) : value;
           const taxable = Math.max(0, b.subtotal - discountAmt);
-          const taxAmt = Math.round((taxable * effectiveTaxPercent) / 100);
-          const total = taxable + taxAmt;
+          const taxAmt = 0;
+          const total = taxable;
 
           savedBill = {
             ...b,
@@ -2850,8 +2847,8 @@ export const RestaurantProvider: React.FC<{ children: React.ReactNode }> = ({ ch
             discountAmount: discountAmt,
             discountAuthorizedBy: authorizedBy || 'Owner / Proprietor',
             discountReason: reason || undefined,
-            taxPercent: effectiveTaxPercent,
-            taxAmount: taxAmt,
+            taxPercent: 0,
+            taxAmount: 0,
             total,
           };
           return savedBill;

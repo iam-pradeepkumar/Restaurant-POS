@@ -384,7 +384,7 @@ export const AdminView: React.FC = () => {
   const [newStaffRole, setNewStaffRole] = useState<UserRole>('waiter');
   const [newStaffId, setNewStaffId] = useState('EMP-104');
   const [newStaffPassword, setNewStaffPassword] = useState('password123');
-  const [newStaffPhone, setNewStaffPhone] = useState('+91 98111 22337');
+  const [newStaffPhone, setNewStaffPhone] = useState('');
   const [newStaffAvatar, setNewStaffAvatar] = useState('');
 
   const [staffToEdit, setStaffToEdit] = useState<User | null>(null);
@@ -438,6 +438,11 @@ export const AdminView: React.FC = () => {
 
   const [stockToEdit, setStockToEdit] = useState<StockItem | null>(null);
   const [editStockName, setEditStockName] = useState('');
+
+  const [settingsForm, setSettingsForm] = useState(settings);
+  useEffect(() => {
+    setSettingsForm(settings);
+  }, [settings]);
   const [editStockCat, setEditStockCat] = useState<StockCategory>('Vegetables');
   const [editStockQty, setEditStockQty] = useState<number>(0);
   const [editStockUnit, setEditStockUnit] = useState<string>('kg');
@@ -642,7 +647,7 @@ export const AdminView: React.FC = () => {
     setNewStaffId(candidateId);
     setNewStaffName('');
     setNewStaffPassword('password123');
-    setNewStaffPhone('+91 98111 22338');
+    setNewStaffPhone('');
     setNewStaffAvatar('');
     setShowAddStaffModal(true);
   };
@@ -5428,6 +5433,26 @@ export const AdminView: React.FC = () => {
           {/* ================= TAB 8: SETTINGS ================= */}
           {activeTab === 'settings' && (
             <div className="max-w-3xl space-y-6">
+              <div className="flex items-center justify-between bg-emerald-50 border border-emerald-200 p-4 rounded-2xl shadow-2xs">
+                <div>
+                  <h3 className="text-sm font-bold text-emerald-900">Restaurant Settings</h3>
+                  <p className="text-xs text-emerald-700">Make your modifications below and click Save Changes to apply them.</p>
+                </div>
+                <Button
+                  variant="primary"
+                  onClick={() => {
+                    updateSettings(settingsForm);
+                    addToast({
+                      title: 'Settings Saved',
+                      message: 'Restaurant configuration updated successfully.',
+                      type: 'success',
+                    });
+                  }}
+                  className="px-5 py-2.5 rounded-xl font-bold text-xs shadow-sm cursor-pointer"
+                >
+                  Save Changes
+                </Button>
+              </div>
               {/* Card 1: Restaurant Branding & Logo */}
               <div className="bg-white p-6 rounded-2xl border border-slate-200/90 shadow-xs space-y-5">
                 <div>
@@ -5515,8 +5540,8 @@ export const AdminView: React.FC = () => {
                     </label>
                     <input
                       type="text"
-                      value={settings.restaurantName}
-                      onChange={(e) => updateSettings({ restaurantName: e.target.value })}
+                      value={settingsForm.restaurantName}
+                      onChange={(e) => setSettingsForm({ ...settingsForm, restaurantName: e.target.value })}
                       className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-900 font-semibold"
                     />
                   </div>
@@ -5527,8 +5552,8 @@ export const AdminView: React.FC = () => {
                     </label>
                     <input
                       type="text"
-                      value={settings.tagline}
-                      onChange={(e) => updateSettings({ tagline: e.target.value })}
+                      value={settingsForm.tagline}
+                      onChange={(e) => setSettingsForm({ ...settingsForm, tagline: e.target.value })}
                       className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-900"
                     />
                   </div>
@@ -5541,8 +5566,8 @@ export const AdminView: React.FC = () => {
                     </label>
                     <input
                       type="text"
-                      value={settings.phone}
-                      onChange={(e) => updateSettings({ phone: e.target.value })}
+                      value={settingsForm.phone}
+                      onChange={(e) => setSettingsForm({ ...settingsForm, phone: e.target.value })}
                       placeholder="+91 98765 43210"
                       className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-900"
                     />
@@ -5554,8 +5579,8 @@ export const AdminView: React.FC = () => {
                     </label>
                     <input
                       type="text"
-                      value={settings.address}
-                      onChange={(e) => updateSettings({ address: e.target.value })}
+                      value={settingsForm.address}
+                      onChange={(e) => setSettingsForm({ ...settingsForm, address: e.target.value })}
                       placeholder="123 Food Street, Bengaluru"
                       className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-900"
                     />
@@ -5582,8 +5607,8 @@ export const AdminView: React.FC = () => {
                     </label>
                     <input
                       type="text"
-                      value={settings.upiId}
-                      onChange={(e) => updateSettings({ upiId: e.target.value })}
+                      value={settingsForm.upiId}
+                      onChange={(e) => setSettingsForm({ ...settingsForm, upiId: e.target.value })}
                       placeholder="e.g. restaurant@okaxis"
                       className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-900 font-mono font-bold"
                     />
@@ -5598,8 +5623,8 @@ export const AdminView: React.FC = () => {
                     </label>
                     <input
                       type="text"
-                      value={settings.upiName}
-                      onChange={(e) => updateSettings({ upiName: e.target.value })}
+                      value={settingsForm.upiName}
+                      onChange={(e) => setSettingsForm({ ...settingsForm, upiName: e.target.value })}
                       placeholder="e.g. Vaa Nanba Restaurant"
                       className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-900 font-semibold"
                     />
@@ -5628,8 +5653,8 @@ export const AdminView: React.FC = () => {
                   </label>
                   <textarea
                     rows={2}
-                    value={settings.receiptFooter}
-                    onChange={(e) => updateSettings({ receiptFooter: e.target.value })}
+                    value={settingsForm.receiptFooter}
+                    onChange={(e) => setSettingsForm({ ...settingsForm, receiptFooter: e.target.value })}
                     className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-900"
                   />
                 </div>
@@ -6793,10 +6818,7 @@ export const AdminView: React.FC = () => {
                   <span>Subtotal</span>
                   <span className="font-bold text-slate-900">{formatINR(viewingBill.subtotal)}</span>
                 </div>
-                <div className="flex justify-between text-slate-600">
-                  <span>GST ({viewingBill.taxPercent}%)</span>
-                  <span className="font-bold text-slate-900">{formatINR(viewingBill.taxAmount)}</span>
-                </div>
+
                 {viewingBill.discountAmount > 0 ? (
                   <div className="flex justify-between text-emerald-700 font-semibold">
                     <span>Discount</span>
@@ -7731,7 +7753,7 @@ export const AdminView: React.FC = () => {
                   setNewStaffName('');
                   setNewStaffId('');
                   setNewStaffPassword('password123');
-                  setNewStaffPhone('+91 ');
+                  setNewStaffPhone('');
                   setNewStaffAvatar('');
                   setShowAddStaffModal(false);
                 }}
@@ -7876,6 +7898,21 @@ export const AdminView: React.FC = () => {
                   />
                 </div>
               </div>
+
+              <div className="mt-3">
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  Unit Purchase Price (₹)
+                </label>
+                <input
+                  type="number"
+                  min={0}
+                  step="any"
+                  value={newStockUnitPrice}
+                  onChange={(e) => setNewStockUnitPrice(Number(e.target.value))}
+                  className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-900"
+                  placeholder="0"
+                />
+              </div>
             </div>
 
             <div className="flex gap-2 pt-2 border-t border-slate-100">
@@ -7894,6 +7931,7 @@ export const AdminView: React.FC = () => {
                       quantity: newStockQty,
                       unit: finalUnit,
                       alertLevel: newStockAlert,
+                      unitPrice: Number(newStockUnitPrice) || 0,
                       image: newStockPhoto || 'https://images.unsplash.com/photo-1596040033229-a9821ebd058d?auto=format&fit=crop&w=200&q=80',
                     });
                     addToast({

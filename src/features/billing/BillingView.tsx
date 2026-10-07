@@ -1646,7 +1646,7 @@ export const BillingView: React.FC = () => {
 
                   return (
                     <div className="space-y-2">
-                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
                         {/* Button 1: Cash */}
                         <button
                           type="button"
@@ -1682,17 +1682,6 @@ export const BillingView: React.FC = () => {
                         >
                           <Split className="w-4 h-4" />
                           <span>Cash &amp; UPI</span>
-                        </button>
-
-                        {/* Button 4: Direct Thermal Print */}
-                        <button
-                          type="button"
-                          onClick={handlePrintBill}
-                          className="py-3 px-3 rounded-2xl bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs flex items-center justify-center gap-2 border border-slate-800 transition-all active:scale-98 cursor-pointer"
-                          title="Direct Print Bill (Ctrl+P)"
-                        >
-                          <Printer className="w-4 h-4 text-emerald-400" />
-                          <span>Print Bill</span>
                         </button>
                       </div>
 
