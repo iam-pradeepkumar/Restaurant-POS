@@ -67,17 +67,17 @@ export const KitchenView: React.FC = () => {
   };
 
   // Kitchen pipeline: active orders (Pending, Preparing, Ready) and delivered
-  const activeOrders = orders.filter((o) => o.status !== 'Delivered');
-  const deliveredOrders = orders.filter((o) => o.status === 'Delivered');
+  // Kitchen pipeline: active orders only (Pending, Preparing, Ready)
+  const activeOrders = orders.filter((o) => o.status !== 'Delivered' && o.status !== 'Cancelled');
 
   const pendingCount = orders.filter((o) => o.status === 'Pending').length;
   const preparingCount = orders.filter((o) => o.status === 'Preparing').length;
   const readyCount = orders.filter((o) => o.status === 'Ready').length;
 
-  // Filter orders
+  // Filter orders - strictly exclude Delivered and Cancelled from kitchen display
   const displayedOrders = orders.filter((o) => {
+    if (o.status === 'Delivered' || o.status === 'Cancelled') return false;
     if (orderFilter !== 'All' && o.status !== orderFilter) return false;
-    if (orderFilter === 'All' && o.status === 'Delivered') return false; // Default 'All' shows active queue
     if (searchQuery.trim()) {
       const q = searchQuery.toLowerCase();
       const matchNum = o.orderNumber?.toString().includes(q);
@@ -242,16 +242,7 @@ export const KitchenView: React.FC = () => {
               Ready ({readyCount})
             </button>
 
-            <button
-              onClick={() => setOrderFilter('Delivered')}
-              className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer whitespace-nowrap shrink-0 ${
-                orderFilter === 'Delivered'
-                  ? 'bg-slate-700 text-white shadow-xs'
-                  : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-50'
-              }`}
-            >
-              Delivered ({deliveredOrders.length})
-            </button>
+
           </div>
 
           {/* Search Box */}

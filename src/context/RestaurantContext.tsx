@@ -1140,7 +1140,7 @@ export const RestaurantProvider: React.FC<{ children: React.ReactNode }> = ({ ch
     };
 
     pollServerSync();
-    syncTimer = setInterval(pollServerSync, 15000);
+    syncTimer = setInterval(pollServerSync, 2000);
 
     return () => {
       isSubscribed = false;

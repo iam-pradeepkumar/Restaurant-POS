@@ -178,15 +178,19 @@ export const AdminView: React.FC = () => {
   const totalSales = payments.reduce((sum, p) => sum + p.amount, 0);
   const totalOrdersCount = orders.length;
 
-  const now = new Date();
+  const getLocalDateStr = (date: Date) => {
+    const y = date.getFullYear();
+    const m = String(date.getMonth() + 1).padStart(2, '0');
+    const d = String(date.getDate()).padStart(2, '0');
+    return `${y}-${m}-${d}`;
+  };
+  const todayStr = getLocalDateStr(new Date());
+
   const isToday = (dateStr?: string) => {
     if (!dateStr) return false;
     const d = new Date(dateStr);
-    return (
-      d.getFullYear() === now.getFullYear() &&
-      d.getMonth() === now.getMonth() &&
-      d.getDate() === now.getDate()
-    );
+    if (isNaN(d.getTime())) return false;
+    return getLocalDateStr(d) === todayStr;
   };
   const todaySales = payments
     .filter((p) => isToday(p.timestamp))
