@@ -2,12 +2,12 @@ import React, { useState, useEffect } from 'react';
 import { useRestaurant } from '../../context/RestaurantContext';
 import { useNavigate } from 'react-router-dom';
 import { UserRole } from '../../types';
-import { User, Lock, Eye, EyeOff, Sprout, ArrowRight, ShieldCheck } from 'lucide-react';
+import { User, Lock, Eye, EyeOff, Sparkles, Sprout, ArrowRight, ShieldCheck } from 'lucide-react';
 import { Button } from '../../components/common/Button';
 import { BrandLogo } from '../../components/common/BrandLogo';
 
 export const LoginView: React.FC = () => {
-  const { login, settings, refreshServerSync, lastLoginError } = useRestaurant();
+  const { login, staff, settings, refreshServerSync } = useRestaurant();
   const navigate = useNavigate();
 
   // Refresh server sync once when opening login screen
@@ -19,6 +19,8 @@ export const LoginView: React.FC = () => {
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [showCredentials, setShowCredentials] = useState(false);
+  const [selectedRoleFilter, setSelectedRoleFilter] = useState<'all' | UserRole>('all');
 
   const roleRoutes: Record<UserRole, string> = {
     waiter: '/waiter',
@@ -27,17 +29,38 @@ export const LoginView: React.FC = () => {
     admin: '/admin',
   };
 
-  const handleSubmit = async (e: React.FormEvent) => {
+  const handleSelectStaff = (s: typeof staff[0]) => {
+    setEmployeeId(s.employeeId);
+    setPassword(s.password || 'password123');
+    setError(null);
+  };
+
+  const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
 
-    const loggedInUser = await login(employeeId.trim(), password);
+    const foundStaff = staff.find(
+      (s) => s.employeeId.toLowerCase() === employeeId.trim().toLowerCase()
+    );
+
+    if (foundStaff && foundStaff.role !== 'admin' && foundStaff.authorized === false) {
+      setError(
+        'Shift Not Authorized: The Admin has not authorized your shift for today yet. Staff access is blocked until morning authorization. Please request Admin to authorize staff in Staff Management.'
+      );
+      return;
+    }
+
+    const loggedInUser = login(employeeId, password);
     if (loggedInUser) {
       navigate(roleRoutes[loggedInUser.role] || '/waiter');
     } else {
-      setError(lastLoginError || 'Invalid Employee ID or Password. Please check credentials or contact Admin.');
+      setError('Invalid Employee ID or Password. Please check demo credentials or ask Admin to register your account.');
     }
   };
+
+  const filteredStaff = selectedRoleFilter === 'all'
+    ? staff
+    : staff.filter((s) => s.role === selectedRoleFilter);
 
   return (
     <div className="min-h-screen bg-gradient-to-b from-[#EDF7F2] via-[#F3FAF6] to-white flex flex-col justify-center items-center p-4 selection:bg-emerald-100">
