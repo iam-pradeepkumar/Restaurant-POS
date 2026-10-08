@@ -477,6 +477,7 @@ export const BillingView: React.FC = () => {
         taxAmount: computedTax,
         total: computedTotal,
         status: 'Open',
+        createdAt: new Date().toISOString(),
       };
     }
 

@@ -67,3 +67,64 @@ export function formatRelativeTime(isoString: string): string {
     return isoString;
   }
 }
+
+/**
+ * Extract a reliable Date object from a bill.
+ * Falls back to bill.paidAt, bill.createdAt, or the timestamp encoded inside the bill id (e.g. bill-1728383838383-N).
+ */
+export function getBillEffectiveDate(bill: { id?: string; createdAt?: string; paidAt?: string } | any): Date | null {
+  if (!bill) return null;
+  if (bill.paidAt) {
+    const d = new Date(bill.paidAt);
+    if (!isNaN(d.getTime())) return d;
+  }
+  if (bill.createdAt) {
+    const d = new Date(bill.createdAt);
+    if (!isNaN(d.getTime())) return d;
+  }
+  if (typeof bill.id === 'string') {
+    const match = bill.id.match(/^bill-(\d{10,13})/);
+    if (match) {
+      const ms = parseInt(match[1], 10);
+      const d = new Date(ms < 10000000000 ? ms * 1000 : ms);
+      if (!isNaN(d.getTime())) return d;
+    }
+  }
+  return null;
+}
+
+/**
+ * Returns ISO string for bill effective date, falling back to id timestamp
+ */
+export function getBillEffectiveDateIso(bill: { id?: string; createdAt?: string; paidAt?: string } | any): string {
+  const d = getBillEffectiveDate(bill);
+  return d ? d.toISOString() : '';
+}
+
+/**
+ * Returns YYYY-MM-DD in Asia/Kolkata timezone
+ */
+export function getKolkataDateString(dateInput: Date | number | string = new Date()): string {
+  const d = typeof dateInput === 'string' || typeof dateInput === 'number' ? new Date(dateInput) : dateInput;
+  if (!d || isNaN(d.getTime())) return '';
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Kolkata',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(d);
+}
+
+/**
+ * Returns YYYY-MM in Asia/Kolkata timezone
+ */
+export function getKolkataMonthString(dateInput: Date | number | string = new Date()): string {
+  const d = typeof dateInput === 'string' || typeof dateInput === 'number' ? new Date(dateInput) : dateInput;
+  if (!d || isNaN(d.getTime())) return '';
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Kolkata',
+    year: 'numeric',
+    month: '2-digit',
+  }).format(d);
+}
+

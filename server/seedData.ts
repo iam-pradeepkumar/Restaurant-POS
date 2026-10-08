@@ -1,5 +1,3 @@
-import { Table, MenuItem, StockItem, User, RestaurantSettings, Order, Bill, ActivityLog, Payment, StockConsumption, OrderCancellation } from '../types';
-
 export const DEFAULT_MENU_CATEGORIES = [
   'Main Course',
   'Starters',
@@ -11,13 +9,14 @@ export const DEFAULT_MENU_CATEGORIES = [
   'Soups',
 ];
 
-export const INITIAL_SETTINGS: RestaurantSettings = {
+export const INITIAL_SETTINGS = {
   restaurantName: 'Vaa Nanba Restaurant',
   tagline: 'Good Food • Happy People',
   address: '42, Park View Avenue, Connaught Place, New Delhi - 110001',
   phone: '+91 98765 43210',
   gstin: '',
   gstPercent: 0,
+  isGstEnabled: false,
   currency: '₹',
   upiId: 'vaananba@okaxis',
   upiName: 'Vaa Nanba Restaurant',
@@ -34,30 +33,7 @@ export const INITIAL_SETTINGS: RestaurantSettings = {
   menuCategories: DEFAULT_MENU_CATEGORIES,
 };
 
-// Initial staff team with accounts for Admin, Cashier, Kitchen, and Waiters
-export const INITIAL_STAFF: User[] = [
-  {
-    id: 'user-admin-1',
-    name: 'Admin Manager',
-    role: 'admin',
-    employeeId: 'EMP-401',
-    password: 'password123',
-    avatar: '',
-    phone: '+91 98444 55667',
-    active: true,
-    authorized: true,
-  },
-];
-
-export const INITIAL_ORDERS: Order[] = [];
-export const INITIAL_BILLS: Bill[] = [];
-export const INITIAL_PAYMENTS: Payment[] = [];
-export const INITIAL_ACTIVITIES: ActivityLog[] = [];
-
-// Restaurant tables with shapes, max guest limits, and sections
-export const INITIAL_TABLES: Table[] = [];
-
-export const STARTER_MENU_ITEMS: MenuItem[] = [
+export const STARTER_MENU_ITEMS = [
   {
     id: 'm-1',
     name: 'Paneer Butter Masala',
@@ -132,7 +108,7 @@ export const STARTER_MENU_ITEMS: MenuItem[] = [
   },
 ];
 
-export const STARTER_STOCK_ITEMS: StockItem[] = [
+export const STARTER_STOCK_ITEMS = [
   { id: 's-1', name: 'Paneer', category: 'Dairy', quantity: 15, unit: 'kg', alertLevel: 3, unitPrice: 320, lastUpdated: new Date().toISOString() },
   { id: 's-2', name: 'Chicken', category: 'Meat & Poultry', quantity: 25, unit: 'kg', alertLevel: 5, unitPrice: 240, lastUpdated: new Date().toISOString() },
   { id: 's-3', name: 'Basmati Rice', category: 'Grains & Rice', quantity: 50, unit: 'kg', alertLevel: 10, unitPrice: 90, lastUpdated: new Date().toISOString() },
@@ -140,8 +116,3 @@ export const STARTER_STOCK_ITEMS: StockItem[] = [
   { id: 's-5', name: 'Onions', category: 'Vegetables', quantity: 40, unit: 'kg', alertLevel: 8, unitPrice: 30, lastUpdated: new Date().toISOString() },
   { id: 's-6', name: 'Tomatoes', category: 'Vegetables', quantity: 30, unit: 'kg', alertLevel: 6, unitPrice: 35, lastUpdated: new Date().toISOString() },
 ];
-
-export const INITIAL_CONSUMPTIONS: StockConsumption[] = [];
-export const INITIAL_CANCELLATIONS: OrderCancellation[] = [];
-export const INITIAL_MENU: MenuItem[] = [];
-export const INITIAL_STOCK: StockItem[] = [];

@@ -69,7 +69,7 @@ import {
   Pie,
   Cell,
 } from 'recharts';
-import { formatINR, formatDate, formatTime, formatTimeFromIso } from '../../lib/formatters';
+import { formatINR, formatDate, formatTime, formatTimeFromIso, getBillEffectiveDate, getBillEffectiveDateIso, getKolkataDateString, getKolkataMonthString } from '../../lib/formatters';
 import { processImageUpload } from '../../lib/imageUtils';
 import { Badge } from '../../components/common/Badge';
 import { Button } from '../../components/common/Button';
@@ -360,7 +360,7 @@ export const AdminView: React.FC = () => {
     setEditMenuName(item.name);
     setEditMenuCat(item.category);
     setEditMenuPrice(item.price);
-    setEditMenuVeg(item.isVeg);
+    setEditMenuVeg(item.isVeg ?? true);
     setEditMenuAvailable(item.available);
     setEditMenuDesc(item.description || '');
     setEditMenuVariant(item.variant || 'Regular');
@@ -383,7 +383,7 @@ export const AdminView: React.FC = () => {
   const [newStaffName, setNewStaffName] = useState('');
   const [newStaffRole, setNewStaffRole] = useState<UserRole>('waiter');
   const [newStaffId, setNewStaffId] = useState('EMP-104');
-  const [newStaffPassword, setNewStaffPassword] = useState('password123');
+  const [newStaffPassword, setNewStaffPassword] = useState('');
   const [newStaffPhone, setNewStaffPhone] = useState('');
   const [newStaffAvatar, setNewStaffAvatar] = useState('');
 
@@ -391,7 +391,7 @@ export const AdminView: React.FC = () => {
   const [editStaffName, setEditStaffName] = useState('');
   const [editStaffRole, setEditStaffRole] = useState<UserRole>('waiter');
   const [editStaffId, setEditStaffId] = useState('');
-  const [editStaffPassword, setEditStaffPassword] = useState('password123');
+  const [editStaffPassword, setEditStaffPassword] = useState('');
   const [editStaffPhone, setEditStaffPhone] = useState('');
   const [editStaffAvatar, setEditStaffAvatar] = useState('');
   const [staffToDelete, setStaffToDelete] = useState<User | null>(null);
@@ -646,7 +646,7 @@ export const AdminView: React.FC = () => {
     }
     setNewStaffId(candidateId);
     setNewStaffName('');
-    setNewStaffPassword('password123');
+    setNewStaffPassword('');
     setNewStaffPhone('');
     setNewStaffAvatar('');
     setShowAddStaffModal(true);
@@ -657,8 +657,8 @@ export const AdminView: React.FC = () => {
     setEditStaffName(member.name);
     setEditStaffRole(member.role);
     setEditStaffId(member.employeeId);
-    setEditStaffPassword(member.password || 'password123');
-    setEditStaffPhone(member.phone || '+91 ');
+    setEditStaffPassword('');
+    setEditStaffPhone(member.phone || '');
     setEditStaffAvatar(member.avatar || '');
   };
 
@@ -680,7 +680,7 @@ export const AdminView: React.FC = () => {
     setEditStockPhoto(stk.image || '');
   };
 
-  // Flexible Timeframe filtering predicate generator for specific dates, ranges, and months
+  // Flexible Timeframe filtering predicate generator for specific dates, ranges, and months (Asia/Kolkata IST day boundaries)
   const getFilterPredicate = (
     tf: 'today' | 'yesterday' | '7days' | 'month' | 'lastMonth' | 'customRange' | 'specificDate' | 'monthly' | 'all' = reportsTimeframe,
     cStart: string = customStartDate,
@@ -689,39 +689,55 @@ export const AdminView: React.FC = () => {
     sMonth: string = selectedMonth,
     mEnd: string = monthEndDate
   ) => {
-    return (dateStr?: string): boolean => {
-      if (!dateStr) return false;
+    return (dateOrItem?: string | { id?: string; createdAt?: string; paidAt?: string } | any): boolean => {
+      if (!dateOrItem) return false;
       if (tf === 'all') return true;
-      const d = new Date(dateStr);
-      if (isNaN(d.getTime())) return false;
 
-      const year = d.getFullYear();
-      const month = String(d.getMonth() + 1).padStart(2, '0');
-      const day = String(d.getDate()).padStart(2, '0');
-      const itemDateStr = `${year}-${month}-${day}`;
+      let d: Date | null = null;
+      if (typeof dateOrItem === 'object' && dateOrItem !== null) {
+        d = getBillEffectiveDate(dateOrItem);
+      } else if (typeof dateOrItem === 'string') {
+        if (dateOrItem.startsWith('bill-')) {
+          const match = dateOrItem.match(/^bill-(\d{10,13})/);
+          if (match) {
+            const ms = parseInt(match[1], 10);
+            d = new Date(ms < 10000000000 ? ms * 1000 : ms);
+          }
+        }
+        if (!d) {
+          const parsed = new Date(dateOrItem);
+          if (!isNaN(parsed.getTime())) d = parsed;
+        }
+      }
 
-      const currNow = new Date();
-      const todayStr = `${currNow.getFullYear()}-${String(currNow.getMonth() + 1).padStart(2, '0')}-${String(currNow.getDate()).padStart(2, '0')}`;
+      if (!d || isNaN(d.getTime())) return false;
+
+      // Extract day string in Asia/Kolkata timezone
+      const itemDateStr = getKolkataDateString(d);
+      const todayStr = getKolkataDateString(new Date());
 
       if (tf === 'today') {
         return itemDateStr === todayStr;
       }
       if (tf === 'yesterday') {
-        const yDate = new Date(currNow);
-        yDate.setDate(yDate.getDate() - 1);
-        const yStr = `${yDate.getFullYear()}-${String(yDate.getMonth() + 1).padStart(2, '0')}-${String(yDate.getDate()).padStart(2, '0')}`;
+        const yDate = new Date(Date.now() - 24 * 60 * 60 * 1000);
+        const yStr = getKolkataDateString(yDate);
         return itemDateStr === yStr;
       }
       if (tf === '7days') {
-        const diffMs = currNow.getTime() - d.getTime();
-        return diffMs >= 0 && diffMs <= 7 * 24 * 60 * 60 * 1000;
+        const sevenDaysAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
+        const sevenDaysAgoStr = getKolkataDateString(sevenDaysAgo);
+        return itemDateStr >= sevenDaysAgoStr && itemDateStr <= todayStr;
       }
       if (tf === 'month') {
-        return d.getMonth() === currNow.getMonth() && d.getFullYear() === currNow.getFullYear();
+        return getKolkataMonthString(d) === getKolkataMonthString(new Date());
       }
       if (tf === 'lastMonth') {
-        const lastM = new Date(currNow.getFullYear(), currNow.getMonth() - 1, 1);
-        return d.getMonth() === lastM.getMonth() && d.getFullYear() === lastM.getFullYear();
+        const currMonthStr = getKolkataMonthString(new Date());
+        const [cy, cm] = currMonthStr.split('-').map(Number);
+        const lastMDate = new Date(cy, cm - 2, 1);
+        const lastMonthStr = `${lastMDate.getFullYear()}-${String(lastMDate.getMonth() + 1).padStart(2, '0')}`;
+        return getKolkataMonthString(d) === lastMonthStr;
       }
       if (tf === 'specificDate') {
         return sDate ? itemDateStr === sDate : true;
@@ -738,7 +754,7 @@ export const AdminView: React.FC = () => {
       }
       if (tf === 'monthly') {
         if (!sMonth) return true;
-        const itemMonth = `${year}-${month}`;
+        const itemMonth = getKolkataMonthString(d);
         if (itemMonth !== sMonth) return false;
         if (mEnd) {
           return itemDateStr <= mEnd;
@@ -768,7 +784,7 @@ export const AdminView: React.FC = () => {
         format: 'a4',
       });
 
-      const todayStr = new Date().toISOString().slice(0, 10);
+      const todayStr = getKolkataDateString(new Date());
       const restaurantTitle = (settings.restaurantName || 'Vaa Nanba Restaurant').trim();
       const currentRole = currentUser?.role?.toUpperCase() || 'ADMIN';
       const currentUserTitle = currentUser?.name || 'Administrator';
@@ -826,7 +842,7 @@ export const AdminView: React.FC = () => {
       // Compute filtered records specifically for this PDF export
       const predicate = getFilterPredicate(effTf, effStart, effEnd, effSpecific, effMonth, effMonthEnd);
       const pdfPayments = payments.filter((p) => predicate(p.timestamp));
-      const pdfPaidBills = bills.filter((b) => b.status === 'Paid' && predicate(b.paidAt));
+      const pdfPaidBills = bills.filter((b) => b.status === 'Paid' && predicate(b));
       const pdfExpenses = expenses.filter((e) => predicate(e.date));
       const pdfRestocks = restockRecords.filter((r) => predicate(r.timestamp));
       const pdfCancellations = (cancellations || []).filter((c) => predicate(c.cancelledAt));
@@ -949,7 +965,7 @@ export const AdminView: React.FC = () => {
             formatPDFCurrency(b.subtotal),
             b.discountAmount ? `- ${formatPDFCurrency(b.discountAmount)}` : '0',
             formatPDFCurrency(b.total),
-            formatPDFDateTime(b.paidAt),
+            formatPDFDateTime(b.paidAt || b.createdAt || getBillEffectiveDateIso(b)),
           ];
         });
 
@@ -1206,7 +1222,7 @@ export const AdminView: React.FC = () => {
         const cancelRows = pdfCancellations.map((c) => {
           const itemDesc =
             c.type === 'full_order'
-              ? `Full Order #${c.orderNumber} (${c.items.length} items)`
+              ? `Full Order #${c.orderNumber} (${c.items?.length || 0} items)`
               : (c.items || []).map((it) => `${it.quantity}x ${it.name}`).join(', ') || 'Voided Dish';
 
           return [
@@ -1784,7 +1800,7 @@ export const AdminView: React.FC = () => {
     }
   ) => {
     try {
-      const todayStr = new Date().toISOString().slice(0, 10);
+      const todayStr = getKolkataDateString(new Date());
       const restaurantTitle = (settings.restaurantName || 'Vaa Nanba Restaurant').trim();
 
       const effTf = customMeta?.timeframe || reportsTimeframe;
@@ -1810,7 +1826,7 @@ export const AdminView: React.FC = () => {
 
       const predicate = getFilterPredicate(effTf, effStart, effEnd, effSpecific, effMonth, effMonthEnd);
       const csvPayments = payments.filter((p) => predicate(p.timestamp));
-      const csvPaidBills = bills.filter((b) => b.status === 'Paid' && predicate(b.paidAt));
+      const csvPaidBills = bills.filter((b) => b.status === 'Paid' && predicate(b));
       const csvExpenses = expenses.filter((e) => predicate(e.date));
       const csvCancellations = (cancellations || []).filter((c) => predicate(c.cancelledAt));
 
@@ -1869,7 +1885,7 @@ export const AdminView: React.FC = () => {
           const itemsStr = bOrders.flatMap((o) => (o.items || []).map((i) => `${i.quantity}x ${i.name}`)).join('; ');
           csvRows.push([
             'Sales Bill',
-            b.paidAt || '',
+            b.paidAt || b.createdAt || getBillEffectiveDateIso(b),
             `#${b.id.slice(-6).toUpperCase()}`,
             b.tableName || 'Counter',
             b.customerName || 'Guest',
@@ -1947,7 +1963,7 @@ export const AdminView: React.FC = () => {
             `#${c.id.slice(-6).toUpperCase()}`,
             c.cancelledAt || '',
             `#${c.orderNumber}`,
-            c.type,
+            c.type || 'full_order',
             itemDesc,
             String(c.totalAmount || 0),
             c.cancelledBy || 'Cashier',
@@ -2001,7 +2017,7 @@ export const AdminView: React.FC = () => {
   const filterByTimeframe = getFilterPredicate();
 
   const filteredPayments = payments.filter((p) => filterByTimeframe(p.timestamp));
-  const filteredPaidBills = bills.filter((b) => b.status === 'Paid' && filterByTimeframe(b.paidAt));
+  const filteredPaidBills = bills.filter((b) => b.status === 'Paid' && filterByTimeframe(b));
   const filteredExpenses = expenses.filter((e) => filterByTimeframe(e.date));
   const filteredRestocks = restockRecords.filter((r) => filterByTimeframe(r.timestamp));
   const filteredCancellations = (cancellations || []).filter((c) => filterByTimeframe(c.cancelledAt));
@@ -3893,7 +3909,7 @@ export const AdminView: React.FC = () => {
                       <Button
                         variant="outline"
                         size="sm"
-                        onClick={handleOpenConsumeModal}
+                        onClick={() => handleOpenConsumeModal()}
                         leftIcon={<UtensilsCrossed className="w-3.5 h-3.5 text-amber-600" />}
                       >
                         Log Usage
@@ -4404,14 +4420,14 @@ export const AdminView: React.FC = () => {
                           </div>
                           <div className="flex items-center justify-between">
                             <span className="text-slate-500 font-medium">Password:</span>
-                            <span className="font-mono text-slate-700 font-semibold">
-                              {member.password || 'password123'}
+                            <span className="font-mono text-slate-500 text-xs">
+                              •••••••• (Protected)
                             </span>
                           </div>
                           <div className="flex items-center justify-between">
                             <span className="text-slate-500 font-medium">Phone:</span>
                             <span className="text-slate-700 font-medium">
-                              {member.phone || '+91 98000 00000'}
+                              {member.phone || 'Not provided'}
                             </span>
                           </div>
                           <div className="flex items-center justify-between pt-1 border-t border-slate-100">
@@ -4601,16 +4617,15 @@ export const AdminView: React.FC = () => {
 
                     <div className="flex items-center gap-2">
                       <button
-                        onClick={() => setSpecificDate(new Date().toISOString().slice(0, 10))}
+                        onClick={() => setSpecificDate(getKolkataDateString(new Date()))}
                         className="px-2.5 py-1 bg-white hover:bg-slate-50 border border-slate-200 rounded-lg text-xs font-bold text-slate-700 cursor-pointer"
                       >
                         Today
                       </button>
                       <button
                         onClick={() => {
-                          const y = new Date();
-                          y.setDate(y.getDate() - 1);
-                          setSpecificDate(y.toISOString().slice(0, 10));
+                          const y = new Date(Date.now() - 24 * 60 * 60 * 1000);
+                          setSpecificDate(getKolkataDateString(y));
                         }}
                         className="px-2.5 py-1 bg-white hover:bg-slate-50 border border-slate-200 rounded-lg text-xs font-bold text-slate-700 cursor-pointer"
                       >
@@ -5407,7 +5422,7 @@ export const AdminView: React.FC = () => {
                                   +{rec.quantityAdded} {rec.unit}
                                 </td>
                                 <td className="py-3 px-4 text-right text-slate-600">
-                                  {rec.unitPrice > 0 ? formatINR(rec.unitPrice) : '—'}
+                                  {(rec.unitPrice ?? 0) > 0 ? formatINR(rec.unitPrice ?? 0) : '—'}
                                 </td>
                                 <td className="py-3 px-4 text-right font-black text-slate-900">
                                   {formatINR(rec.totalCost)}
@@ -6389,10 +6404,10 @@ export const AdminView: React.FC = () => {
               <div>
                 <label className="block text-xs font-semibold text-slate-700 mb-1">Password</label>
                 <input
-                  type="text"
-                  required
+                  type="password"
                   value={editStaffPassword}
                   onChange={(e) => setEditStaffPassword(e.target.value)}
+                  placeholder="Leave empty to keep current password"
                   className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-mono text-slate-900"
                 />
               </div>
@@ -6403,6 +6418,7 @@ export const AdminView: React.FC = () => {
                   type="tel"
                   value={editStaffPhone}
                   onChange={(e) => setEditStaffPhone(e.target.value)}
+                  placeholder="10-digit mobile number"
                   className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-900"
                 />
               </div>
@@ -6470,17 +6486,32 @@ export const AdminView: React.FC = () => {
                       });
                       return;
                     }
-                    updateStaff(staffToEdit.id, {
+
+                    const rawPhoneDigits = editStaffPhone.replace(/\D/g, '');
+                    if (rawPhoneDigits.length !== 10) {
+                      addToast({
+                        title: 'Invalid Phone Number',
+                        message: 'Staff phone number must be exactly 10 digits.',
+                        type: 'error',
+                      });
+                      return;
+                    }
+
+                    const updatedPayload: Partial<User> = {
                       name: editStaffName.trim(),
                       role: editStaffRole,
                       employeeId: trimmedId,
-                      password: editStaffPassword.trim(),
-                      phone: editStaffPhone.trim(),
+                      phone: rawPhoneDigits,
                       avatar: editStaffAvatar.trim(),
-                    });
+                    };
+                    if (editStaffPassword.trim()) {
+                      updatedPayload.password = editStaffPassword.trim();
+                    }
+
+                    updateStaff(staffToEdit.id, updatedPayload);
                     addToast({
                       title: 'Staff Member Updated',
-                      message: `${editStaffName} credentials & photo updated.`,
+                      message: `${editStaffName} profile updated.`,
                       type: 'success',
                     });
                     setStaffToEdit(null);
@@ -6732,8 +6763,8 @@ export const AdminView: React.FC = () => {
                 <div className="flex justify-between">
                   <span>Date & Time:</span>
                   <span className="font-semibold text-slate-800">
-                    {new Date(viewingBill.paidAt || new Date()).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}{' '}
-                    {formatTimeFromIso(viewingBill.paidAt || new Date().toISOString())}
+                    {new Date(getBillEffectiveDate(viewingBill) || new Date()).toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short', year: 'numeric' })}{' '}
+                    {formatTimeFromIso(getBillEffectiveDateIso(viewingBill) || new Date().toISOString())}
                   </span>
                 </div>
                 <div className="flex justify-between">
@@ -7527,9 +7558,9 @@ export const AdminView: React.FC = () => {
               <Button
                 variant="primary"
                 className="flex-1 bg-amber-600 hover:bg-amber-500"
-                onClick={() => {
+                onClick={async () => {
                   if (!consumeStockItemId) return;
-                  const ok = recordStockConsumption(
+                  const ok = await recordStockConsumption(
                     consumeStockItemId,
                     Number(consumeQty) || 1,
                     consumeReason,
@@ -7608,11 +7639,11 @@ export const AdminView: React.FC = () => {
                   Login Password
                 </label>
                 <input
-                  type="text"
+                  type="password"
                   required
                   value={newStaffPassword}
                   onChange={(e) => setNewStaffPassword(e.target.value)}
-                  placeholder="e.g. password123"
+                  placeholder="Enter login password (min. 4 characters)"
                   className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-mono"
                 />
               </div>
@@ -7625,7 +7656,7 @@ export const AdminView: React.FC = () => {
                   type="tel"
                   value={newStaffPhone}
                   onChange={(e) => setNewStaffPhone(e.target.value)}
-                  placeholder="+91 98765 43210"
+                  placeholder="10-digit mobile number"
                   className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs"
                 />
               </div>
@@ -7696,18 +7727,38 @@ export const AdminView: React.FC = () => {
                     });
                     return;
                   }
+
+                  const rawPhoneDigits = newStaffPhone.replace(/\D/g, '');
+                  if (rawPhoneDigits.length !== 10) {
+                    addToast({
+                      title: 'Invalid Phone Number',
+                      message: 'Staff phone number must be exactly 10 digits.',
+                      type: 'error',
+                    });
+                    return;
+                  }
+
+                  if (!newStaffPassword.trim() || newStaffPassword.trim().length < 4) {
+                    addToast({
+                      title: 'Password Required',
+                      message: 'Staff login password must be at least 4 characters long.',
+                      type: 'error',
+                    });
+                    return;
+                  }
+
                   addStaff({
                     name: newStaffName.trim(),
                     role: newStaffRole,
                     employeeId: empId,
-                    password: newStaffPassword.trim() || 'password123',
-                    phone: newStaffPhone.trim() || '+91 98000 00000',
+                    password: newStaffPassword.trim(),
+                    phone: rawPhoneDigits,
                     active: true,
                     avatar: newStaffAvatar.trim(),
                   });
                   setNewStaffName('');
                   setNewStaffId('');
-                  setNewStaffPassword('password123');
+                  setNewStaffPassword('');
                   setNewStaffPhone('');
                   setNewStaffAvatar('');
                   setShowAddStaffModal(false);
@@ -7937,7 +7988,7 @@ export const AdminView: React.FC = () => {
         );
 
         const pPayments = payments.filter((p) => previewPredicate(p.timestamp));
-        const pPaidBills = bills.filter((b) => b.status === 'Paid' && previewPredicate(b.paidAt));
+        const pPaidBills = bills.filter((b) => b.status === 'Paid' && previewPredicate(b));
         const pExpenses = expenses.filter((e) => previewPredicate(e.date));
         const pRestocks = restockRecords.filter((r) => previewPredicate(r.timestamp));
         const pCancellations = (cancellations || []).filter((c) => previewPredicate(c.cancelledAt));

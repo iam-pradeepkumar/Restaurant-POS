@@ -1,22 +1,21 @@
-import express, { Request, Response } from 'express';
+import express, { Request, Response, NextFunction } from 'express';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import fs from 'fs';
-import { loadStateFromSupabase, persistStateToSupabase } from './src/db/supabaseServer.ts';
-import {
-  INITIAL_TABLES,
-  INITIAL_STAFF,
-  INITIAL_SETTINGS,
-  STARTER_MENU_ITEMS,
-  STARTER_STOCK_ITEMS,
-} from './src/data/initialData';
+import helmet from 'helmet';
+import compression from 'compression';
+import rateLimit from 'express-rate-limit';
+import { checkSupabaseHealth, isSupabaseConfigured, getSupabase } from './server/supabase.ts';
+import { apiRouter } from './server/api.ts';
+import { requireAuth, requireRole } from './server/auth.ts';
+import { addSSEClient, removeSSEClient } from './server/events.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 const app = express();
 
-// Parse port from args (e.g., npm run dev -- --port 3000) or env
+// Parse port
 let resolvedPort = process.env.PORT ? Number(process.env.PORT) : 3000;
 const portIdx = process.argv.indexOf('--port');
 if (portIdx !== -1 && process.argv[portIdx + 1]) {
@@ -24,149 +23,60 @@ if (portIdx !== -1 && process.argv[portIdx + 1]) {
   if (!isNaN(p) && p > 0) resolvedPort = p;
 }
 const PORT = resolvedPort || 3000;
-const isProduction =
-  process.env.NODE_ENV === 'production' ||
-  process.env.RENDER === 'true';
+const isProduction = process.env.NODE_ENV === 'production' || process.env.RENDER === 'true';
 
-// Support JSON bodies up to 15MB
-app.use(express.json({ limit: '15mb' }));
+// 1. Security & Performance Middlewares
+app.use(
+  helmet({
+    contentSecurityPolicy: false, // Vite SPA handles asset policies
+    crossOriginEmbedderPolicy: false,
+  })
+);
+app.use(compression());
+app.use(express.json({ limit: '2mb' }));
 
-// CORS & cache control for reliable real-time cross-device sync
-app.use((_req, res, next) => {
+// 2. Strict CORS & Preflight handling (Must answer OPTIONS with 204 immediately)
+app.use((req: Request, res: Response, next: NextFunction) => {
   res.setHeader('Access-Control-Allow-Origin', '*');
-  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS');
+  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PATCH, PUT, DELETE, OPTIONS');
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
+  if (req.method === 'OPTIONS') {
+    return res.sendStatus(204);
+  }
   next();
 });
 
-// Persistent server store for seamless real-time cross-device sync
-const DB_FILE = path.join(__dirname, 'server-pos-data.json');
+// 3. Login rate limiter (15 requests per minute)
+const loginLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  max: 20,
+  message: { error: 'Too many login attempts. Please try again in 1 minute.', code: 'RATE_LIMITED' },
+  standardHeaders: true,
+  legacyHeaders: false,
+});
+app.use('/api/auth/login', loginLimiter);
 
-export interface ServerState {
-  version: number;
-  timestamp: string;
-  orders: any[];
-  bills: any[];
-  tables: any[];
-  payments: any[];
-  stock: any[];
-  menu: any[];
-  staff: any[];
-  settings: any;
-  expenses: any[];
-  cancellations: any[];
-  consumptions: any[];
-  restockRecords: any[];
-  activities: any[];
-}
-
-function getFreshInitialState(): ServerState {
-  return {
-    version: 1,
+// 4. Health Check endpoint (checks Supabase connectivity)
+app.get(['/healthz', '/api/health'], async (_req: Request, res: Response) => {
+  const health = await checkSupabaseHealth();
+  if (!health.ok) {
+    return res.status(503).json({
+      status: 'error',
+      supabase: 'disconnected',
+      error: health.error,
+      uptime: process.uptime(),
+    });
+  }
+  return res.status(200).json({
+    status: 'ok',
+    supabase: 'connected',
+    uptime: process.uptime(),
     timestamp: new Date().toISOString(),
-    orders: [],
-    bills: [],
-    tables: INITIAL_TABLES.map((t) => ({
-      ...t,
-      status: 'Empty',
-      currentGuests: 0,
-      currentBillId: undefined,
-      parties: [],
-    })),
-    payments: [],
-    stock: STARTER_STOCK_ITEMS,
-    menu: STARTER_MENU_ITEMS,
-    staff: INITIAL_STAFF,
-    settings: INITIAL_SETTINGS,
-    expenses: [],
-    cancellations: [],
-    consumptions: [],
-    restockRecords: [],
-    activities: [],
-  };
-}
-
-function loadServerState(): ServerState {
-  try {
-    if (fs.existsSync(DB_FILE)) {
-      const content = fs.readFileSync(DB_FILE, 'utf-8');
-      const parsed = JSON.parse(content);
-      if (parsed && typeof parsed === 'object') {
-        return {
-          version: parsed.version || 1,
-          timestamp: parsed.timestamp || new Date().toISOString(),
-          orders: Array.isArray(parsed.orders) ? parsed.orders : [],
-          bills: Array.isArray(parsed.bills) ? parsed.bills : [],
-          tables: Array.isArray(parsed.tables) && parsed.tables.length > 0 ? parsed.tables : INITIAL_TABLES,
-          payments: Array.isArray(parsed.payments) ? parsed.payments : [],
-          stock: Array.isArray(parsed.stock) && parsed.stock.length > 0 ? parsed.stock : STARTER_STOCK_ITEMS,
-          menu: Array.isArray(parsed.menu) && parsed.menu.length > 0 ? parsed.menu : STARTER_MENU_ITEMS,
-          staff: Array.isArray(parsed.staff) && parsed.staff.length > 0 ? parsed.staff : INITIAL_STAFF,
-          settings: parsed.settings || INITIAL_SETTINGS,
-          expenses: Array.isArray(parsed.expenses) ? parsed.expenses : [],
-          cancellations: Array.isArray(parsed.cancellations) ? parsed.cancellations : [],
-          consumptions: Array.isArray(parsed.consumptions) ? parsed.consumptions : [],
-          restockRecords: Array.isArray(parsed.restockRecords) ? parsed.restockRecords : [],
-          activities: Array.isArray(parsed.activities) ? parsed.activities : [],
-        };
-      }
-    }
-  } catch (err) {
-    console.warn('[Server] Error reading server-pos-data.json:', err);
-  }
-  const fresh = getFreshInitialState();
-  try {
-    fs.writeFileSync(DB_FILE, JSON.stringify(fresh, null, 2), 'utf-8');
-  } catch {}
-  return fresh;
-}
-
-let serverState = loadServerState();
-
-// Async load from Supabase on startup
-loadStateFromSupabase().then((supabaseState) => {
-  if (supabaseState) {
-    if (supabaseState.orders?.length > 0 || supabaseState.bills?.length > 0 || supabaseState.staff?.length > 0) {
-      serverState = {
-        ...serverState,
-        ...supabaseState,
-      };
-      console.log('[Server] Successfully loaded state from Supabase PostgreSQL');
-    }
-  }
-}).catch((err) => {
-  console.warn('[Server] Supabase load warning:', err);
+  });
 });
 
-function persistServerState() {
-  try {
-    fs.writeFileSync(DB_FILE, JSON.stringify(serverState, null, 2), 'utf-8');
-  } catch (err) {
-    console.warn('[Server] Error writing server-pos-data.json:', err);
-  }
-  // Persist to Supabase asynchronously
-  persistStateToSupabase(serverState).catch((err) => {
-    console.warn('[Server] Supabase persist warning:', err);
-  });
-}
-
-// Connected SSE clients for instantaneous multi-device push updates
-const sseClients: Response[] = [];
-
-function broadcastToClients(data: any) {
-  const payload = `data: ${JSON.stringify(data)}\n\n`;
-  for (let i = sseClients.length - 1; i >= 0; i--) {
-    const client = sseClients[i];
-    try {
-      client.write(payload);
-    } catch {
-      sseClients.splice(i, 1);
-    }
-  }
-}
-
-// 1. Server-Sent Events (SSE) endpoint for sub-millisecond cross-device push
-app.get('/api/events', (_req: Request, res: Response) => {
+// 5. Single Authenticated SSE EventStream Endpoint
+app.get('/api/events', requireAuth, (req: Request, res: Response) => {
   res.writeHead(200, {
     'Content-Type': 'text/event-stream; charset=utf-8',
     'Cache-Control': 'no-cache, no-transform, no-store',
@@ -175,205 +85,92 @@ app.get('/api/events', (_req: Request, res: Response) => {
     'Access-Control-Allow-Origin': '*',
   });
 
-  // Push immediate connection acknowledgment & full initial state
-  res.write(': connected\n\n');
-  res.write(`data: ${JSON.stringify({ type: 'INIT_SYNC', ...serverState })}\n\n`);
+  const clientId = `client-${Date.now()}-${Math.random().toString(36).substr(2, 4)}`;
+  res.write(`: connected clientId=${clientId}\n\n`);
 
-  sseClients.push(res);
+  addSSEClient(clientId, res, req.user?.id);
 
-  _req.on('close', () => {
-    const idx = sseClients.indexOf(res);
-    if (idx !== -1) {
-      sseClients.splice(idx, 1);
-    }
+  req.on('close', () => {
+    removeSSEClient(clientId);
   });
 });
 
-// Periodic keepalive comment ping every 5s to keep connections healthy through reverse proxies
-setInterval(() => {
-  for (let i = sseClients.length - 1; i >= 0; i--) {
+// 6. Mount Granular API Router
+app.use('/api', apiRouter);
+
+// 7. Secure Admin Reset Endpoint (Locked behind admin role + typed confirmation + env flag)
+app.post(
+  '/api/admin/reset-demo',
+  requireAuth,
+  requireRole(['admin']),
+  async (req: Request, res: Response) => {
+    const allowReset = process.env.ALLOW_DEMO_RESET === 'true';
+    if (!allowReset) {
+      return res.status(403).json({
+        error: 'Demo reset is disabled in production (ALLOW_DEMO_RESET is false)',
+        code: 'RESET_DISABLED',
+      });
+    }
+
+    const { confirmation } = req.body;
+    if (confirmation !== 'CONFIRM_RESET') {
+      return res.status(400).json({
+        error: 'Explicit confirmation required. Send { "confirmation": "CONFIRM_RESET" }',
+        code: 'CONFIRMATION_REQUIRED',
+      });
+    }
+
     try {
-      sseClients[i].write(': keepalive\n\n');
-    } catch {
-      sseClients.splice(i, 1);
+      const client = getSupabase();
+      // Reset only orders, bills, payments (soft-delete)
+      const now = new Date().toISOString();
+      await client.from('orders').update({ deleted_at: now, updated_at: now }).is('deleted_at', null);
+      await client.from('bills').update({ deleted_at: now, updated_at: now }).is('deleted_at', null);
+      await client.from('payments').update({ deleted_at: now, updated_at: now }).is('deleted_at', null);
+      await client.from('tables').update({ data: { status: 'Empty', currentGuests: 0, parties: [] }, updated_at: now });
+
+      return res.json({ success: true, message: 'Orders, bills, and payments cleared safely.' });
+    } catch (err: any) {
+      return res.status(500).json({ error: err.message });
     }
   }
-}, 5000);
+);
 
-// Health check endpoints for deployment probes
-app.get(['/api/health', '/healthz'], (_req: Request, res: Response) => {
-  res.status(200).json({ status: 'ok', uptime: process.uptime() });
-});
-
-app.post('/api/reset-all', (_req: Request, res: Response) => {
-  const adminStaff = INITIAL_STAFF.filter(s => s.role === 'admin');
-  const fresh = getFreshInitialState();
-  fresh.staff = adminStaff;
-  fresh.tables = INITIAL_TABLES;
-  serverState = fresh;
-  persistServerState();
-  broadcastToClients({ type: 'RESET_ALL', ...serverState });
-  res.status(200).json({ success: true });
-});
-
-// 2. Full state retrieval endpoint
-app.get('/api/sync', (_req: Request, res: Response) => {
-  res.setHeader('Content-Type', 'application/json');
-  res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
-  res.json({
-    success: true,
-    ...serverState,
+// 8. Central Error Handler
+app.use((err: any, _req: Request, res: Response, _next: NextFunction) => {
+  console.error('[Server Error]', err);
+  const status = err.status || 500;
+  res.status(status).json({
+    error: err.message || 'Internal server error',
+    code: err.code || 'INTERNAL_ERROR',
   });
 });
 
-// 3. Multi-device broadcast mutation endpoint
-app.post('/api/sync', (req: Request, res: Response) => {
-  const updates = req.body;
-  if (!updates || typeof updates !== 'object') {
-    return res.status(400).json({ error: 'Invalid sync payload' });
-  }
-
-  const collections = [
-    'orders',
-    'bills',
-    'tables',
-    'payments',
-    'stock',
-    'menu',
-    'staff',
-    'settings',
-    'expenses',
-    'cancellations',
-    'consumptions',
-    'restockRecords',
-    'activities',
-  ];
-
-  let hasChanges = false;
-  const isExplicitWipe = updates.isExplicitReset === true || updates.wipeAll === true;
-
-  for (const col of collections) {
-    if (updates[col] !== undefined) {
-      (serverState as any)[col] = updates[col];
-      hasChanges = true;
-    }
-  }
-
-  if (hasChanges) {
-    serverState.version = (serverState.version || 1) + 1;
-    serverState.timestamp = new Date().toISOString();
-    persistServerState();
-
-    // Instant real-time push to all connected phones, laptops, and tablets
-    broadcastToClients({
-      type: 'SYNC_UPDATE',
-      ...serverState,
-      extraEvent: updates.extraEvent,
-    });
-  }
-
-  res.setHeader('Content-Type', 'application/json');
-  res.json({
-    success: true,
-    version: serverState.version,
-    timestamp: serverState.timestamp,
-  });
-});
-
-// 4. Reset orders endpoint for a pristine clean test slate
-app.post('/api/reset-orders', (req: Request, res: Response) => {
-  const wipeAll = req.query.all === 'true' || req.body?.wipeAll === true;
-  serverState.orders = [];
-  serverState.bills = [];
-  serverState.payments = [];
-  serverState.cancellations = [];
-  serverState.consumptions = [];
-  serverState.expenses = [];
-  serverState.activities = [];
-  if (wipeAll) {
-    serverState.menu = [];
-    serverState.stock = [];
-  }
-  serverState.tables = INITIAL_TABLES.map((t) => ({
-    ...t,
-    status: 'Empty',
-    currentGuests: 0,
-    currentBillId: undefined,
-    parties: [],
-  }));
-  serverState.version = (serverState.version || 1) + 1;
-  serverState.timestamp = new Date().toISOString();
-  persistServerState();
-
-  broadcastToClients({
-    type: 'SYNC_UPDATE',
-    ...serverState,
-  });
-
-  res.setHeader('Content-Type', 'application/json');
-  res.json({
-    success: true,
-    message: 'All orders, bills, and data reset successfully.',
-    version: serverState.version,
-    timestamp: serverState.timestamp,
-    tables: serverState.tables,
-    menu: serverState.menu,
-    stock: serverState.stock,
-  });
-});
-
-app.post('/api/reset-all', (req: Request, res: Response) => {
-  serverState.orders = [];
-  serverState.bills = [];
-  serverState.payments = [];
-  serverState.cancellations = [];
-  serverState.consumptions = [];
-  serverState.expenses = [];
-  serverState.activities = [];
-  serverState.menu = [];
-  serverState.stock = [];
-  serverState.staff = INITIAL_STAFF;
-  serverState.tables = INITIAL_TABLES.map((t) => ({
-    ...t,
-    status: 'Empty',
-    currentGuests: 0,
-    currentBillId: undefined,
-    parties: [],
-  }));
-  serverState.version = (serverState.version || 1) + 1;
-  serverState.timestamp = new Date().toISOString();
-  persistServerState();
-
-  broadcastToClients({
-    type: 'SYNC_UPDATE',
-    ...serverState,
-  });
-
-  res.setHeader('Content-Type', 'application/json');
-  res.json({
-    success: true,
-    message: 'All orders, bills, menu, and stock reset successfully.',
-    version: serverState.version,
-    timestamp: serverState.timestamp,
-    tables: serverState.tables,
-    menu: serverState.menu,
-    stock: serverState.stock,
-    staff: serverState.staff,
-  });
-});
-
+// 9. Startup & Frontend Serving
 async function startServer() {
+  console.log('[Server] Initializing Vaa Nanba POS Server...');
+
+  if (!isSupabaseConfigured()) {
+    console.warn('[Server] WARNING: SUPABASE_URL or SUPABASE_SERVICE_ROLE_KEY is not set.');
+    console.warn('[Server] All database requests will return HTTP 503 until environment variables are configured.');
+  } else {
+    const health = await checkSupabaseHealth();
+    if (health.ok) {
+      console.log('[Server] Successfully connected to Supabase PostgreSQL (REST service role)');
+    } else {
+      console.warn('[Server] WARNING: Supabase health check failed:', health.error);
+    }
+  }
+
   const distPath = path.resolve(__dirname, 'dist');
   const hasDist = fs.existsSync(path.join(distPath, 'index.html'));
 
   if (isProduction || hasDist) {
-    // In production (Render Web Service): serve prebuilt Vite frontend assets
     app.use(express.static(distPath));
     app.get('*', (_req: Request, res: Response) => {
       res.sendFile(path.resolve(distPath, 'index.html'));
     });
   } else {
-    // In dev: mount Vite middlewares inside Express with HMR and WS explicitly disabled
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
       server: {
@@ -386,9 +183,21 @@ async function startServer() {
     app.use(vite.middlewares);
   }
 
-  app.listen(Number(PORT), '0.0.0.0', () => {
+  const server = app.listen(Number(PORT), '0.0.0.0', () => {
     console.log(`[Vaa Nanba POS Server] Running on http://0.0.0.0:${PORT}`);
   });
+
+  // Graceful shutdown
+  const shutdown = (signal: string) => {
+    console.log(`[Server] Received ${signal}. Shutting down gracefully...`);
+    server.close(() => {
+      console.log('[Server] HTTP server closed.');
+      process.exit(0);
+    });
+  };
+
+  process.on('SIGTERM', () => shutdown('SIGTERM'));
+  process.on('SIGINT', () => shutdown('SIGINT'));
 }
 
 startServer();
