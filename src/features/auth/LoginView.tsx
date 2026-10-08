@@ -7,7 +7,7 @@ import { Button } from '../../components/common/Button';
 import { BrandLogo } from '../../components/common/BrandLogo';
 
 export const LoginView: React.FC = () => {
-  const { login, settings, refreshServerSync } = useRestaurant();
+  const { login, settings, refreshServerSync, lastLoginError } = useRestaurant();
   const navigate = useNavigate();
 
   // Refresh server sync once when opening login screen
@@ -35,7 +35,7 @@ export const LoginView: React.FC = () => {
     if (loggedInUser) {
       navigate(roleRoutes[loggedInUser.role] || '/waiter');
     } else {
-      setError('Invalid Employee ID or Password. Please check credentials or contact Admin.');
+      setError(lastLoginError || 'Invalid Employee ID or Password. Please check credentials or contact Admin.');
     }
   };
 

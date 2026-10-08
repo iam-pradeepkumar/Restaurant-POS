@@ -1,7 +1,6 @@
 import { Request, Response, NextFunction } from 'express';
 import jwt from 'jsonwebtoken';
 import bcrypt from 'bcryptjs';
-import { getSupabase, TABLE_MAP, formatRow } from './supabase.ts';
 
 const JWT_SECRET = process.env.JWT_SECRET || 'vaa-nanba-super-secure-production-jwt-token-key-2026';
 
@@ -46,45 +45,14 @@ export async function hashPassword(plain: string): Promise<string> {
   return bcrypt.hash(plain, salt);
 }
 
-export async function verifyAndMigratePassword(
-  plain: string,
-  stored: string,
-  staffId: string
-): Promise<boolean> {
-  if (!stored) return false;
-
+export async function verifyPassword(plain: string, stored: string): Promise<boolean> {
+  if (!stored || !plain) return false;
   const isBcrypt = stored.startsWith('$2a$') || stored.startsWith('$2b$') || stored.startsWith('$2y$');
-
   if (isBcrypt) {
     return bcrypt.compare(plain, stored);
   }
-
-  // Plaintext match -> Auto-migrate to bcrypt hash in DB
-  if (plain === stored) {
-    try {
-      const newHash = await hashPassword(plain);
-      const client = getSupabase();
-      const { data: current } = await client
-        .from('staff')
-        .select('data')
-        .eq('id', staffId)
-        .single();
-
-      if (current && current.data) {
-        const updatedData = { ...current.data, password: newHash };
-        await client
-          .from('staff')
-          .update({ data: updatedData, updated_at: new Date().toISOString() })
-          .eq('id', staffId);
-        console.log(`[Auth] Auto-migrated plaintext password for staff ${staffId} to bcrypt`);
-      }
-    } catch (err) {
-      console.warn(`[Auth] Failed to auto-migrate password for ${staffId}:`, err);
-    }
-    return true;
-  }
-
-  return false;
+  // Allow plain-text match for legacy or manual DB entries
+  return plain === stored;
 }
 
 export function sanitizeStaff(staffObj: any) {

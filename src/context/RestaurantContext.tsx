@@ -35,6 +35,7 @@ interface RestaurantContextType {
   login: (employeeId: string, password?: string) => Promise<User | null>;
   logout: () => void;
   switchRole: (role: UserRole) => void;
+  lastLoginError: string | null;
 
   tables: Table[];
   menu: MenuItem[];
@@ -256,9 +257,11 @@ export const RestaurantProvider: React.FC<{ children: React.ReactNode }> = ({ ch
   const [dbError, setDbError] = useState<string | null>(null);
   const [sseConnected, setSseConnected] = useState(false);
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
+  const [lastLoginError, setLastLoginError] = useState<string | null>(null);
 
-  // Refs to track in-flight mutations and sync timestamps
+  // Refs to track in-flight mutations, tombstones and sync timestamps
   const inFlightMutationsRef = useRef<Set<string>>(new Set());
+  const tombstonesRef = useRef<Map<string, { version: number; time: number }>>(new Map());
   const lastSyncedAtRef = useRef<string>(new Date(0).toISOString());
   const prevOrdersMapRef = useRef<Map<string, Order>>(new Map());
 
@@ -309,6 +312,16 @@ export const RestaurantProvider: React.FC<{ children: React.ReactNode }> = ({ ch
     (resource: string, id: string, action: 'upsert' | 'delete', version: number, row?: any) => {
       if (inFlightMutationsRef.current.has(id)) {
         return;
+      }
+
+      // Late upsert guard: if row was deleted locally and incoming upsert is older or equal, ignore
+      const tombstone = tombstonesRef.current.get(id);
+      if (action === 'upsert' && tombstone && version <= tombstone.version) {
+        return;
+      }
+
+      if (action === 'delete') {
+        tombstonesRef.current.set(id, { version: Math.max(version, tombstone?.version || 0), time: Date.now() });
       }
 
       const updateList = <T extends { id: string; version?: number }>(
@@ -610,6 +623,9 @@ export const RestaurantProvider: React.FC<{ children: React.ReactNode }> = ({ ch
         return prev.filter((it) => it.id !== id);
       });
 
+      const currentVersion = previousItem?.version || 1;
+      tombstonesRef.current.set(id, { version: currentVersion, time: Date.now() });
+
       const versionParam = previousItem?.version ? `?version=${previousItem.version}` : '';
       authFetch(`/api/${resource}/${id}${versionParam}`, {
         method: 'DELETE',
@@ -618,6 +634,7 @@ export const RestaurantProvider: React.FC<{ children: React.ReactNode }> = ({ ch
           if (!res.ok) throw new Error(`Failed to delete ${resource}`);
         })
         .catch((err) => {
+          tombstonesRef.current.delete(id);
           if (previousItem) {
             setList((prev) => [...prev, previousItem]);
           }
@@ -636,6 +653,7 @@ export const RestaurantProvider: React.FC<{ children: React.ReactNode }> = ({ ch
 
   const login = useCallback(
     async (employeeId: string, password = ''): Promise<User | null> => {
+      setLastLoginError(null);
       try {
         const res = await fetch('/api/auth/login', {
           method: 'POST',
@@ -644,13 +662,16 @@ export const RestaurantProvider: React.FC<{ children: React.ReactNode }> = ({ ch
         });
 
         if (!res.ok) {
-          const errData = await res.json();
-          throw new Error(errData.error || 'Login failed');
+          const errData = await res.json().catch(() => ({}));
+          const errMsg = errData.error || `Login failed (HTTP ${res.status})`;
+          setLastLoginError(errMsg);
+          throw new Error(errMsg);
         }
 
         const data = await res.json();
         setAuthToken(data.token);
         setCurrentUser(data.user);
+        setLastLoginError(null);
 
         try {
           localStorage.setItem(AUTH_TOKEN_KEY, data.token);
@@ -660,6 +681,7 @@ export const RestaurantProvider: React.FC<{ children: React.ReactNode }> = ({ ch
         refreshServerSync();
         return data.user;
       } catch (err: any) {
+        setLastLoginError(err.message || 'Login failed');
         addToast({ title: 'Login Failed', message: err.message, type: 'error' });
         return null;
       }
@@ -1342,6 +1364,7 @@ export const RestaurantProvider: React.FC<{ children: React.ReactNode }> = ({ ch
         login,
         logout,
         switchRole,
+        lastLoginError,
         tables,
         menu,
         orders,
