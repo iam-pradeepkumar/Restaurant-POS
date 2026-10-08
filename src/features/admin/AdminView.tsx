@@ -395,6 +395,9 @@ export const AdminView: React.FC = () => {
   const [editStaffPhone, setEditStaffPhone] = useState('');
   const [editStaffAvatar, setEditStaffAvatar] = useState('');
   const [staffToDelete, setStaffToDelete] = useState<User | null>(null);
+  const [itemToDelete, setItemToDelete] = useState<MenuItem | null>(null);
+  const [tableToDelete, setTableToDelete] = useState<Table | null>(null);
+  const [categoryToDelete, setCategoryToDelete] = useState<{ name: string; count: number } | null>(null);
 
   const handleNewStaffPhotoUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -2907,16 +2910,7 @@ export const AdminView: React.FC = () => {
                               <Edit className="w-4 h-4" />
                             </button>
                             <button
-                              onClick={() => {
-                                if (confirm(`Delete ${item.name} from menu?`)) {
-                                  deleteMenuItem(item.id);
-                                  addToast({
-                                    title: 'Item Deleted',
-                                    message: `${item.name} was removed from the menu.`,
-                                    type: 'info',
-                                  });
-                                }
-                              }}
+                              onClick={() => setItemToDelete(item)}
                               className="p-1.5 text-rose-500 hover:text-rose-700 hover:bg-rose-50 rounded-lg transition-colors cursor-pointer"
                               title={`Delete ${item.name}`}
                             >
@@ -3693,18 +3687,9 @@ export const AdminView: React.FC = () => {
                               Edit
                             </button>
                             <button
-                              onClick={() => {
-                                if (confirm(`Are you sure you want to delete ${t.name}?`)) {
-                                  deleteTable(t.id);
-                                }
-                              }}
-                              disabled={t.status !== 'Empty'}
-                              className={`px-2 py-1 text-xs font-bold rounded-lg transition-colors ${
-                                t.status !== 'Empty'
-                                  ? 'text-slate-300 cursor-not-allowed'
-                                  : 'text-rose-500 hover:text-rose-700 hover:bg-rose-50 cursor-pointer'
-                              }`}
-                              title={t.status !== 'Empty' ? 'Clear table first before deleting' : 'Delete table'}
+                              onClick={() => setTableToDelete(t)}
+                              className="px-2 py-1 text-xs font-bold text-rose-500 hover:text-rose-700 hover:bg-rose-50 rounded-lg transition-colors cursor-pointer"
+                              title={t.status !== 'Empty' ? `Delete ${t.name} (currently ${t.status})` : `Delete ${t.name}`}
                             >
                               Delete
                             </button>
@@ -3893,7 +3878,7 @@ export const AdminView: React.FC = () => {
                       <Button
                         variant="outline"
                         size="sm"
-                        onClick={handleOpenConsumeModal}
+                        onClick={() => handleOpenConsumeModal()}
                         leftIcon={<UtensilsCrossed className="w-3.5 h-3.5 text-amber-600" />}
                       >
                         Log Usage
@@ -5960,15 +5945,10 @@ export const AdminView: React.FC = () => {
                               <button
                                 type="button"
                                 onClick={() => {
-                                  if (
-                                    dishCount === 0 ||
-                                    confirm(
-                                      `"${catName}" has ${dishCount} dishes. Remove category and move dishes to "${
-                                        configuredCategories.find((c) => c !== catName) || 'Main Course'
-                                      }"?`
-                                    )
-                                  ) {
+                                  if (dishCount === 0) {
                                     handleDeleteCategory(catName);
+                                  } else {
+                                    setCategoryToDelete({ name: catName, count: dishCount });
                                   }
                                 }}
                                 className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg cursor-pointer transition-colors"
@@ -6530,6 +6510,222 @@ export const AdminView: React.FC = () => {
               >
                 Remove
               </Button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ================= MODAL: DELETE MENU ITEM CONFIRMATION ================= */}
+      {itemToDelete && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs animate-in fade-in">
+          <div className="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl border border-slate-200 space-y-5">
+            <div className="flex items-start gap-4">
+              <div className="w-12 h-12 rounded-2xl bg-rose-50 border border-rose-200 flex items-center justify-center text-rose-600 shrink-0">
+                <Trash2 className="w-6 h-6" />
+              </div>
+              <div className="flex-1">
+                <h3 className="text-lg font-bold text-slate-900">Delete Menu Item?</h3>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  This dish will be permanently deleted and removed from all waiter, cashier, and kitchen screens.
+                </p>
+              </div>
+              <button
+                onClick={() => setItemToDelete(null)}
+                className="p-1 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100 cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="bg-slate-50 rounded-2xl p-4 border border-slate-200 flex items-center gap-3">
+              {itemToDelete.image ? (
+                <img
+                  src={itemToDelete.image}
+                  alt={itemToDelete.name}
+                  className="w-14 h-14 rounded-xl object-cover border border-slate-200 shrink-0"
+                />
+              ) : (
+                <div className="w-14 h-14 rounded-xl bg-slate-200 flex items-center justify-center text-slate-400 shrink-0">
+                  <UtensilsCrossed className="w-6 h-6" />
+                </div>
+              )}
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center gap-2">
+                  <span
+                    className={`w-2.5 h-2.5 rounded-xs border flex items-center justify-center p-0.5 ${
+                      itemToDelete.isVeg ? 'border-emerald-600' : 'border-rose-600'
+                    }`}
+                  >
+                    <span
+                      className={`w-1.5 h-1.5 rounded-full ${
+                        itemToDelete.isVeg ? 'bg-emerald-600' : 'bg-rose-600'
+                      }`}
+                    />
+                  </span>
+                  <h4 className="font-bold text-slate-900 text-sm truncate">{itemToDelete.name}</h4>
+                </div>
+                <p className="text-xs text-slate-500 mt-0.5">{itemToDelete.category}</p>
+                <p className="text-xs font-bold text-emerald-700 mt-1">{formatINR(itemToDelete.price)}</p>
+              </div>
+            </div>
+
+            <p className="text-xs text-slate-600 bg-amber-50/70 p-3 rounded-2xl border border-amber-200/80">
+              ⚡ Real-time sync: Waiters and Cashiers will see this dish disappear immediately across all active devices.
+            </p>
+
+            <div className="flex items-center gap-3 pt-1">
+              <Button
+                variant="outline"
+                className="flex-1"
+                onClick={() => setItemToDelete(null)}
+              >
+                Cancel
+              </Button>
+              <button
+                type="button"
+                onClick={() => {
+                  deleteMenuItem(itemToDelete.id);
+                  setItemToDelete(null);
+                }}
+                className="flex-1 px-4 py-2.5 rounded-xl text-sm font-bold bg-rose-600 hover:bg-rose-700 text-white shadow-sm transition-colors cursor-pointer flex items-center justify-center gap-2"
+              >
+                <Trash2 className="w-4 h-4" />
+                Delete Dish
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ================= MODAL: DELETE TABLE CONFIRMATION ================= */}
+      {tableToDelete && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs animate-in fade-in">
+          <div className="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl border border-slate-200 space-y-5">
+            <div className="flex items-start gap-4">
+              <div className="w-12 h-12 rounded-2xl bg-rose-50 border border-rose-200 flex items-center justify-center text-rose-600 shrink-0">
+                <Trash2 className="w-6 h-6" />
+              </div>
+              <div className="flex-1">
+                <h3 className="text-lg font-bold text-slate-900">Delete Table?</h3>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Permanently remove {tableToDelete.name} from the floor plan and staff dashboards.
+                </p>
+              </div>
+              <button
+                onClick={() => setTableToDelete(null)}
+                className="p-1 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100 cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="bg-slate-50 rounded-2xl p-4 border border-slate-200 space-y-2">
+              <div className="flex items-center justify-between">
+                <span className="text-xs text-slate-500 font-medium">Table:</span>
+                <span className="text-sm font-bold text-slate-900">
+                  {tableToDelete.name} (#{tableToDelete.number})
+                </span>
+              </div>
+              <div className="flex items-center justify-between">
+                <span className="text-xs text-slate-500 font-medium">Section:</span>
+                <span className="text-xs font-semibold text-slate-700">{tableToDelete.section || 'Main Hall'}</span>
+              </div>
+              <div className="flex items-center justify-between">
+                <span className="text-xs text-slate-500 font-medium">Capacity / Shape:</span>
+                <span className="text-xs font-semibold text-slate-700">
+                  {tableToDelete.capacity || tableToDelete.maxCapacity || 4} Guests • {tableToDelete.shape || 'Standard'}
+                </span>
+              </div>
+              <div className="flex items-center justify-between">
+                <span className="text-xs text-slate-500 font-medium">Current Status:</span>
+                <Badge
+                  variant={
+                    tableToDelete.status === 'Active'
+                      ? 'warning'
+                      : tableToDelete.status === 'Pending'
+                      ? 'info'
+                      : 'success'
+                  }
+                >
+                  {tableToDelete.status}
+                </Badge>
+              </div>
+            </div>
+
+            {tableToDelete.status !== 'Empty' && (
+              <div className="p-3 bg-amber-50 rounded-2xl border border-amber-200 text-xs text-amber-800 space-y-1">
+                <p className="font-bold flex items-center gap-1.5">
+                  <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
+                  Active Table Warning
+                </p>
+                <p>
+                  This table is currently marked as <strong>{tableToDelete.status}</strong> with {tableToDelete.currentGuests || 0} guests.
+                  Deleting will release the table and remove it from all Waiter, Cashier, and Kitchen screens.
+                </p>
+              </div>
+            )}
+
+            <div className="flex items-center gap-3 pt-1">
+              <Button
+                variant="outline"
+                className="flex-1"
+                onClick={() => setTableToDelete(null)}
+              >
+                Cancel
+              </Button>
+              <button
+                type="button"
+                onClick={() => {
+                  deleteTable(tableToDelete.id, true);
+                  setTableToDelete(null);
+                }}
+                className="flex-1 px-4 py-2.5 rounded-xl text-sm font-bold bg-rose-600 hover:bg-rose-700 text-white shadow-sm transition-colors cursor-pointer flex items-center justify-center gap-2"
+              >
+                <Trash2 className="w-4 h-4" />
+                {tableToDelete.status !== 'Empty' ? 'Force Delete & Clear' : 'Delete Table'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ================= MODAL: DELETE CATEGORY CONFIRMATION ================= */}
+      {categoryToDelete && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs animate-in fade-in">
+          <div className="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl border border-slate-200 space-y-4">
+            <div className="flex items-start gap-4">
+              <div className="w-12 h-12 rounded-2xl bg-rose-50 border border-rose-200 flex items-center justify-center text-rose-600 shrink-0">
+                <Trash2 className="w-6 h-6" />
+              </div>
+              <div className="flex-1">
+                <h3 className="text-base font-bold text-slate-900">Remove Menu Category?</h3>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Remove category &ldquo;{categoryToDelete.name}&rdquo;?
+                  {categoryToDelete.count > 0 && ` Its ${categoryToDelete.count} dishes will be reassigned to Main Course.`}
+                </p>
+              </div>
+              <button
+                onClick={() => setCategoryToDelete(null)}
+                className="p-1 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100 cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <div className="flex items-center gap-3 pt-2">
+              <Button variant="outline" className="flex-1" onClick={() => setCategoryToDelete(null)}>
+                Cancel
+              </Button>
+              <button
+                type="button"
+                onClick={() => {
+                  handleDeleteCategory(categoryToDelete.name);
+                  setCategoryToDelete(null);
+                }}
+                className="flex-1 px-4 py-2.5 rounded-xl text-sm font-bold bg-rose-600 hover:bg-rose-700 text-white transition-colors cursor-pointer flex items-center justify-center gap-2"
+              >
+                <Trash2 className="w-4 h-4" />
+                Remove Category
+              </button>
             </div>
           </div>
         </div>
@@ -7378,36 +7574,49 @@ export const AdminView: React.FC = () => {
               </div>
             </div>
 
-            <div className="flex gap-2 pt-2 border-t border-slate-100">
-              <Button variant="outline" className="flex-1" onClick={() => setEditingMenuItem(null)}>
-                Cancel
-              </Button>
-              <Button
-                variant="primary"
-                className="flex-1"
+            <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-100">
+              <button
+                type="button"
                 onClick={() => {
-                  if (editMenuName.trim()) {
-                    updateMenuItem(editingMenuItem.id, {
-                      name: editMenuName.trim(),
-                      category: editMenuCat,
-                      price: Number(editMenuPrice) || 0,
-                      isVeg: editMenuVeg,
-                      available: editMenuAvailable,
-                      description: editMenuDesc.trim() || undefined,
-                      variant: editMenuVariant.trim() || undefined,
-                      image: editMenuImage,
-                    });
-                    addToast({
-                      title: 'Dish Updated',
-                      message: `${editMenuName} details updated successfully.`,
-                      type: 'success',
-                    });
-                    setEditingMenuItem(null);
-                  }
+                  const itm = editingMenuItem;
+                  setEditingMenuItem(null);
+                  setItemToDelete(itm);
                 }}
+                className="px-3 py-2 text-xs font-bold text-rose-600 hover:text-rose-700 hover:bg-rose-50 rounded-xl transition-colors cursor-pointer flex items-center gap-1.5"
               >
-                Save Changes
-              </Button>
+                <Trash2 className="w-4 h-4" />
+                Delete Dish
+              </button>
+              <div className="flex items-center gap-2">
+                <Button variant="outline" onClick={() => setEditingMenuItem(null)}>
+                  Cancel
+                </Button>
+                <Button
+                  variant="primary"
+                  onClick={() => {
+                    if (editMenuName.trim()) {
+                      updateMenuItem(editingMenuItem.id, {
+                        name: editMenuName.trim(),
+                        category: editMenuCat,
+                        price: Number(editMenuPrice) || 0,
+                        isVeg: editMenuVeg,
+                        available: editMenuAvailable,
+                        description: editMenuDesc.trim() || undefined,
+                        variant: editMenuVariant.trim() || undefined,
+                        image: editMenuImage,
+                      });
+                      addToast({
+                        title: 'Dish Updated',
+                        message: `${editMenuName} details updated successfully.`,
+                        type: 'success',
+                      });
+                      setEditingMenuItem(null);
+                    }
+                  }}
+                >
+                  Save Changes
+                </Button>
+              </div>
             </div>
           </div>
         </div>
@@ -8322,18 +8531,36 @@ export const AdminView: React.FC = () => {
               </div>
             </div>
 
-            <div className="flex gap-2 pt-2 border-t border-slate-100">
-              <Button
-                type="button"
-                variant="outline"
-                className="flex-1"
-                onClick={() => setShowTableModal(false)}
-              >
-                Cancel
-              </Button>
-              <Button type="submit" variant="primary" className="flex-1">
-                {editingTable ? 'Save Changes' : 'Create Table'}
-              </Button>
+            <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-100">
+              {editingTable ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const tbl = editingTable;
+                    setShowTableModal(false);
+                    setEditingTable(null);
+                    setTableToDelete(tbl);
+                  }}
+                  className="px-3 py-2 text-xs font-bold text-rose-600 hover:text-rose-700 hover:bg-rose-50 rounded-xl transition-colors cursor-pointer flex items-center gap-1.5"
+                >
+                  <Trash2 className="w-4 h-4" />
+                  Delete Table
+                </button>
+              ) : (
+                <div />
+              )}
+              <div className="flex items-center gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => setShowTableModal(false)}
+                >
+                  Cancel
+                </Button>
+                <Button type="submit" variant="primary">
+                  {editingTable ? 'Save Changes' : 'Create Table'}
+                </Button>
+              </div>
             </div>
           </form>
         </div>

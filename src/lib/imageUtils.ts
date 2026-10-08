@@ -1,20 +1,21 @@
 /**
- * Utility to process, resize, and compress user uploaded images (Logos, QR codes)
- * ensuring safe storage in Firestore (<1MB) and localStorage without data loss.
+ * Client-side image compression and upload utility.
+ * - Resizes every image before upload to max 800px on either side.
+ * - Compresses with WebP / JPEG (~0.8 quality).
+ * - Uploads multipart file via POST /api/uploads using current session token.
+ * - Returns public CDN / Supabase storage URL string.
+ * - Rejects any base64 storage; entities store ONLY URL strings.
  */
-export function processImageUpload(
+
+export function resizeAndCompressImage(
   file: File,
-  maxWidth = 400,
-  maxHeight = 400,
-  quality = 0.88
-): Promise<string> {
+  maxDimension = 800,
+  quality = 0.8
+): Promise<Blob> {
   return new Promise((resolve, reject) => {
-    // If SVG, read as text/dataURL directly
+    // If SVG, return directly as blob
     if (file.type === 'image/svg+xml') {
-      const reader = new FileReader();
-      reader.onload = () => resolve(reader.result as string);
-      reader.onerror = (err) => reject(err);
-      reader.readAsDataURL(file);
+      resolve(file);
       return;
     }
 
@@ -25,14 +26,14 @@ export function processImageUpload(
         let { width, height } = img;
 
         if (width > height) {
-          if (width > maxWidth) {
-            height = Math.round((height * maxWidth) / width);
-            width = maxWidth;
+          if (width > maxDimension) {
+            height = Math.round((height * maxDimension) / width);
+            width = maxDimension;
           }
         } else {
-          if (height > maxHeight) {
-            width = Math.round((width * maxHeight) / height);
-            height = maxHeight;
+          if (height > maxDimension) {
+            width = Math.round((width * maxDimension) / height);
+            height = maxDimension;
           }
         }
 
@@ -41,22 +42,83 @@ export function processImageUpload(
         canvas.height = height;
         const ctx = canvas.getContext('2d');
         if (!ctx) {
-          resolve(e.target?.result as string);
+          reject(new Error('Canvas context unavailable'));
           return;
         }
 
-        // Draw image onto canvas
         ctx.drawImage(img, 0, 0, width, height);
 
-        // Export as PNG for transparency support or JPEG
-        const mimeType = file.type === 'image/png' ? 'image/png' : 'image/jpeg';
-        const dataUrl = canvas.toDataURL(mimeType, quality);
-        resolve(dataUrl);
+        // Prefer webp, fallback to jpeg
+        const mimeType = 'image/webp';
+        canvas.toBlob(
+          (blob) => {
+            if (blob) {
+              resolve(blob);
+            } else {
+              // Fallback to jpeg
+              canvas.toBlob(
+                (jpegBlob) => {
+                  if (jpegBlob) resolve(jpegBlob);
+                  else reject(new Error('Failed to compress image'));
+                },
+                'image/jpeg',
+                quality
+              );
+            }
+          },
+          mimeType,
+          quality
+        );
       };
-      img.onerror = () => resolve(e.target?.result as string);
+      img.onerror = () => reject(new Error('Failed to load image file'));
       img.src = e.target?.result as string;
     };
     reader.onerror = (err) => reject(err);
     reader.readAsDataURL(file);
   });
+}
+
+export async function uploadImageFile(
+  file: File,
+  token?: string | null,
+  maxDimension = 800,
+  quality = 0.8
+): Promise<string> {
+  const compressedBlob = await resizeAndCompressImage(file, maxDimension, quality);
+  const ext = file.type === 'image/png' ? 'png' : file.type === 'image/webp' ? 'webp' : 'jpg';
+  const formData = new FormData();
+  formData.append('file', compressedBlob, `upload-${Date.now()}.${ext}`);
+
+  const headers: Record<string, string> = {};
+  if (token) {
+    headers['Authorization'] = `Bearer ${token}`;
+  } else if (typeof window !== 'undefined') {
+    const storedToken = localStorage.getItem('vaa_pos_auth_token');
+    if (storedToken) headers['Authorization'] = `Bearer ${storedToken}`;
+  }
+
+  const res = await fetch('/api/uploads', {
+    method: 'POST',
+    headers,
+    body: formData,
+  });
+
+  if (!res.ok) {
+    const errData = await res.json().catch(() => ({}));
+    throw new Error(errData.error || `Upload failed with HTTP ${res.status}`);
+  }
+
+  const data = await res.json();
+  if (!data.url) throw new Error('Server returned empty image URL');
+  return data.url;
+}
+
+// Backwards-compatible alias that now uploads and returns URL instead of base64
+export async function processImageUpload(
+  file: File,
+  maxDimension = 800,
+  _maxDimensionY?: number,
+  quality = 0.8
+): Promise<string> {
+  return uploadImageFile(file, undefined, maxDimension, quality);
 }

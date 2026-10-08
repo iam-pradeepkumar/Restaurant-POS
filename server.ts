@@ -61,6 +61,7 @@ export interface ServerState {
   consumptions: any[];
   restockRecords: any[];
   activities: any[];
+  deletedIds?: string[];
 }
 
 function getFreshInitialState(): ServerState {
@@ -86,6 +87,7 @@ function getFreshInitialState(): ServerState {
     consumptions: [],
     restockRecords: [],
     activities: [],
+    deletedIds: [],
   };
 }
 
@@ -95,22 +97,29 @@ function loadServerState(): ServerState {
       const content = fs.readFileSync(DB_FILE, 'utf-8');
       const parsed = JSON.parse(content);
       if (parsed && typeof parsed === 'object') {
+        const deletedSet = new Set<string>(Array.isArray(parsed.deletedIds) ? parsed.deletedIds : []);
+        const rawTables = Array.isArray(parsed.tables) ? parsed.tables : INITIAL_TABLES;
+        const rawMenu = Array.isArray(parsed.menu) ? parsed.menu : STARTER_MENU_ITEMS;
+        const rawStock = Array.isArray(parsed.stock) ? parsed.stock : STARTER_STOCK_ITEMS;
+        const rawStaff = Array.isArray(parsed.staff) ? parsed.staff : INITIAL_STAFF;
+
         return {
           version: parsed.version || 1,
           timestamp: parsed.timestamp || new Date().toISOString(),
           orders: Array.isArray(parsed.orders) ? parsed.orders : [],
           bills: Array.isArray(parsed.bills) ? parsed.bills : [],
-          tables: Array.isArray(parsed.tables) && parsed.tables.length > 0 ? parsed.tables : INITIAL_TABLES,
+          tables: rawTables.filter((t: any) => !deletedSet.has(t.id)),
           payments: Array.isArray(parsed.payments) ? parsed.payments : [],
-          stock: Array.isArray(parsed.stock) && parsed.stock.length > 0 ? parsed.stock : STARTER_STOCK_ITEMS,
-          menu: Array.isArray(parsed.menu) && parsed.menu.length > 0 ? parsed.menu : STARTER_MENU_ITEMS,
-          staff: Array.isArray(parsed.staff) && parsed.staff.length > 0 ? parsed.staff : INITIAL_STAFF,
+          stock: rawStock.filter((s: any) => !deletedSet.has(s.id)),
+          menu: rawMenu.filter((m: any) => !deletedSet.has(m.id)),
+          staff: rawStaff.filter((s: any) => !deletedSet.has(s.id)),
           settings: parsed.settings || INITIAL_SETTINGS,
           expenses: Array.isArray(parsed.expenses) ? parsed.expenses : [],
           cancellations: Array.isArray(parsed.cancellations) ? parsed.cancellations : [],
           consumptions: Array.isArray(parsed.consumptions) ? parsed.consumptions : [],
           restockRecords: Array.isArray(parsed.restockRecords) ? parsed.restockRecords : [],
           activities: Array.isArray(parsed.activities) ? parsed.activities : [],
+          deletedIds: Array.from(deletedSet),
         };
       }
     }
@@ -250,15 +259,34 @@ app.post('/api/sync', (req: Request, res: Response) => {
     'consumptions',
     'restockRecords',
     'activities',
+    'deletedIds',
   ];
 
   let hasChanges = false;
   const isExplicitWipe = updates.isExplicitReset === true || updates.wipeAll === true;
 
+  if (Array.isArray(updates.deletedIds)) {
+    if (!serverState.deletedIds) serverState.deletedIds = [];
+    const set = new Set([...serverState.deletedIds, ...updates.deletedIds]);
+    serverState.deletedIds = Array.from(set);
+    hasChanges = true;
+  }
+
   for (const col of collections) {
-    if (updates[col] !== undefined) {
+    if (updates[col] !== undefined && col !== 'deletedIds') {
       (serverState as any)[col] = updates[col];
       hasChanges = true;
+    }
+  }
+
+  // Ensure any items in tables or menu that were marked deleted are filtered out
+  if (serverState.deletedIds && serverState.deletedIds.length > 0) {
+    const deletedSet = new Set(serverState.deletedIds);
+    if (updates.tables) {
+      serverState.tables = (serverState.tables || []).filter((t: any) => !deletedSet.has(t.id));
+    }
+    if (updates.menu) {
+      serverState.menu = (serverState.menu || []).filter((m: any) => !deletedSet.has(m.id));
     }
   }
 
@@ -281,6 +309,50 @@ app.post('/api/sync', (req: Request, res: Response) => {
     version: serverState.version,
     timestamp: serverState.timestamp,
   });
+});
+
+// 3b. Dedicated Table Deletion endpoint
+app.delete('/api/tables/:id', (req: Request, res: Response) => {
+  const tableId = req.params.id;
+  if (!serverState.deletedIds) serverState.deletedIds = [];
+  if (!serverState.deletedIds.includes(tableId)) {
+    serverState.deletedIds.push(tableId);
+  }
+  serverState.tables = (serverState.tables || []).filter((t: any) => t.id !== tableId);
+  serverState.version = (serverState.version || 1) + 1;
+  serverState.timestamp = new Date().toISOString();
+  persistServerState();
+
+  broadcastToClients({
+    type: 'SYNC_UPDATE',
+    ...serverState,
+    extraEvent: { type: 'TABLE_DELETED', payload: { tableId } },
+  });
+
+  res.setHeader('Content-Type', 'application/json');
+  res.json({ success: true, tableId, version: serverState.version });
+});
+
+// 3c. Dedicated Menu Item Deletion endpoint
+app.delete('/api/menu/:id', (req: Request, res: Response) => {
+  const menuId = req.params.id;
+  if (!serverState.deletedIds) serverState.deletedIds = [];
+  if (!serverState.deletedIds.includes(menuId)) {
+    serverState.deletedIds.push(menuId);
+  }
+  serverState.menu = (serverState.menu || []).filter((m: any) => m.id !== menuId);
+  serverState.version = (serverState.version || 1) + 1;
+  serverState.timestamp = new Date().toISOString();
+  persistServerState();
+
+  broadcastToClients({
+    type: 'SYNC_UPDATE',
+    ...serverState,
+    extraEvent: { type: 'MENU_DELETED', payload: { menuItemId: menuId } },
+  });
+
+  res.setHeader('Content-Type', 'application/json');
+  res.json({ success: true, menuId, version: serverState.version });
 });
 
 // 4. Reset orders endpoint for a pristine clean test slate

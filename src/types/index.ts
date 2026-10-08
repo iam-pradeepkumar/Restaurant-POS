@@ -13,21 +13,25 @@ export interface User {
   authorizedAt?: string;
   lastLoginAt?: string;
   lastLogoutAt?: string;
+  version?: number;
+  updatedAt?: string;
 }
 
-export type TableStatus = 'Empty' | 'Active' | 'Pending'; // 'Pending' means Customer Finished / Bill Pending
+export type TableStatus = 'Empty' | 'Active' | 'Pending' | 'Occupied'; // 'Pending' means Customer Finished / Bill Pending
 
 export type TableShape = 'rectangle' | 'square' | 'round' | 'long' | 'booth';
 
 export interface TableParty {
   id: string;
-  partyNumber: number;
+  partyNumber?: number;
   partyName: string;
+  name?: string; // Alias for partyName
   guests: number;
+  guestCount?: number;
   customerName?: string;
   customerPhone?: string;
-  billId: string;
-  status: 'Active' | 'Pending';
+  billId?: string;
+  status?: 'Active' | 'Pending';
   seatedAt: string;
 }
 
@@ -46,6 +50,8 @@ export interface Table {
   assignedWaiterId?: string;
   customerName?: string;
   customerPhone?: string;
+  version?: number;
+  updatedAt?: string;
 }
 
 export type MenuCategory = string;
@@ -60,12 +66,17 @@ export interface MenuItem {
   name: string;
   category: MenuCategory;
   price: number;
-  image: string;
-  isVeg: boolean;
+  costPrice?: number;
+  image?: string;
+  isVeg?: boolean;
   available: boolean;
   description?: string;
   variant?: string; // e.g. "Regular", "Large"
+  variants?: string[];
+  preparationTime?: string;
   recipe?: RecipeIngredient[];
+  version?: number;
+  updatedAt?: string;
 }
 
 export interface CartItem {
@@ -73,8 +84,9 @@ export interface CartItem {
   name: string;
   price: number;
   quantity: number;
-  image: string;
+  image?: string;
   variant?: string;
+  instructions?: string;
 }
 
 export type OrderStatus = 'Pending' | 'Preparing' | 'Ready' | 'Delivered' | 'Cancelled';
@@ -87,6 +99,7 @@ export interface OrderItem {
   quantity: number;
   image?: string;
   variant?: string;
+  instructions?: string;
   status?: OrderStatus; // Per-item readiness: 'Pending' | 'Preparing' | 'Ready' | 'Delivered'
   placedAt?: string;
   cookingStartedAt?: string;
@@ -98,7 +111,7 @@ export interface OrderItem {
 export interface Order {
   id: string;
   orderNumber: number; // e.g. 1023
-  billId: string;
+  billId?: string;
   tableId: string;
   tableName: string;
   partyId?: string;
@@ -108,12 +121,16 @@ export interface Order {
   items: OrderItem[];
   instructions?: string;
   status: OrderStatus;
+  total?: number;
+  totalAmount?: number;
+  stockDeducted?: boolean;
   createdBy: string; // Waiter Name or ID
   createdAt: string; // ISO string
   cookingStartedAt?: string; // When kitchen started prep
   readyAt?: string; // When kitchen marked ready
   deliveredAt?: string; // When waiter served / delivered to table
-  updatedAt: string;
+  updatedAt?: string;
+  version?: number;
 }
 
 export interface StaffShiftLog {
@@ -132,16 +149,18 @@ export type PaymentMode = 'Cash' | 'UPI' | 'Cash & UPI' | 'Split' | 'Card';
 
 export interface Bill {
   id: string;
+  billNumber?: string;
   tableId: string;
   tableName: string;
   partyId?: string;
   partyName?: string;
   customerName?: string;
   customerPhone?: string;
-  orderIds: string[];
+  orderIds?: string[];
+  items?: any[];
   subtotal: number;
-  discountType: 'flat' | 'percentage';
-  discountValue: number;
+  discountType?: 'flat' | 'percentage';
+  discountValue?: number;
   discountAmount: number;
   discountAuthorizedBy?: string; // Name of Admin/Owner who authorized the discount
   discountReason?: string;
@@ -153,12 +172,26 @@ export interface Bill {
   splitUpiAmount?: number;
   status: 'Open' | 'Paid';
   paidAt?: string;
+  createdAt?: string;
   cashierName?: string;
   notes?: string;
   whatsappSent?: boolean;
+  whatsAppSent?: boolean;
+  version?: number;
+  updatedAt?: string;
 }
 
-export type StockCategory = 'Vegetables' | 'Meat' | 'Dairy' | 'Grains' | 'Spices' | 'Others';
+export type StockCategory =
+  | 'Vegetables'
+  | 'Meat'
+  | 'Dairy'
+  | 'Grains'
+  | 'Spices'
+  | 'Others'
+  | 'Meat & Poultry'
+  | 'Grains & Rice'
+  | 'Oils & Spices'
+  | string;
 
 export interface StockItem {
   id: string;
@@ -170,13 +203,16 @@ export interface StockItem {
   unitPrice?: number; // Purchase price per unit in INR
   image?: string;
   lastUpdated: string;
+  version?: number;
+  updatedAt?: string;
 }
 
 export interface Payment {
   id: string;
   billId: string;
-  tableId: string;
-  tableName: string;
+  billNumber?: string;
+  tableId?: string;
+  tableName?: string;
   customerName?: string;
   customerPhone?: string;
   amount: number;
@@ -190,7 +226,9 @@ export interface Payment {
   discountAuthorizedBy?: string;
   discountReason?: string;
   timestamp: string;
-  cashierName: string;
+  cashierName?: string;
+  version?: number;
+  updatedAt?: string;
 }
 
 export interface CancelledItem {
@@ -212,21 +250,32 @@ export interface OrderCancellation {
   cancelledAt: string; // ISO timestamp
   reason: string;
   notes?: string;
-  items: CancelledItem[];
+  items?: any[];
   totalAmount: number;
-  type: 'full_order' | 'specific_items';
+  type?: 'full_order' | 'specific_items';
+  version?: number;
+  updatedAt?: string;
 }
 
 export interface Expense {
   id: string;
   title: string;
-  category: 'Stock / Ingredients' | 'Kitchen Gas & Fuel' | 'Staff Wages' | 'Rent & Utilities' | 'Maintenance' | 'Marketing' | 'Miscellaneous';
+  category:
+    | 'Stock / Ingredients'
+    | 'Kitchen Gas & Fuel'
+    | 'Staff Wages'
+    | 'Rent & Utilities'
+    | 'Maintenance'
+    | 'Marketing'
+    | 'Miscellaneous';
   amount: number;
   paymentMode: 'Cash' | 'UPI' | 'Bank Transfer';
   date: string;
   recordedBy: string;
   notes?: string;
   stockItemId?: string;
+  version?: number;
+  updatedAt?: string;
 }
 
 export type ConsumptionReason =
@@ -248,6 +297,8 @@ export interface StockConsumption {
   notes?: string;
   timestamp: string;
   recordedBy: string;
+  version?: number;
+  updatedAt?: string;
 }
 
 export interface RestockRecord {
@@ -256,11 +307,15 @@ export interface RestockRecord {
   stockItemName: string;
   quantityAdded: number;
   unit: string;
-  unitPrice: number;
+  unitPrice?: number;
+  unitCost?: number;
   totalCost: number;
   supplier?: string;
   timestamp: string;
-  performedBy: string;
+  performedBy?: string;
+  loggedBy?: string;
+  version?: number;
+  updatedAt?: string;
 }
 
 export interface ActivityLog {
@@ -284,6 +339,8 @@ export interface ActivityLog {
   description: string;
   timestamp: string;
   iconType: 'order' | 'stock' | 'menu' | 'staff' | 'payment' | 'table' | 'whatsapp';
+  version?: number;
+  updatedAt?: string;
 }
 
 export interface RestaurantSettings {
@@ -293,7 +350,9 @@ export interface RestaurantSettings {
   phone: string;
   gstin: string;
   gstPercent: number;
-  isGstEnabled: boolean;
+  isGstEnabled?: boolean;
+  taxEnabled?: boolean;
+  taxPercent?: number;
   currency: string;
   upiId: string;
   upiName: string;
@@ -304,4 +363,6 @@ export interface RestaurantSettings {
   upiQrImage?: string;
   discountAuthorizers?: string[];
   menuCategories?: string[];
+  version?: number;
+  updatedAt?: string;
 }

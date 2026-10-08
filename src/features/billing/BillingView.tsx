@@ -477,6 +477,7 @@ export const BillingView: React.FC = () => {
         taxAmount: computedTax,
         total: computedTotal,
         status: 'Open',
+        createdAt: new Date().toISOString(),
       };
     }
 
@@ -492,7 +493,7 @@ export const BillingView: React.FC = () => {
     const currentCustName = customName || detectedCustomerName || billToSettle.customerName;
     const currentCustPhone = customPhone || detectedCustomerPhone || billToSettle.customerPhone;
 
-    const paymentResult = payBill(billToSettle.id, mode, details);
+    const paymentResult = payBill(billToSettle, mode, details);
     if (paymentResult) {
       setShowCashModal(false);
       setShowUpiModal(false);
@@ -617,7 +618,7 @@ export const BillingView: React.FC = () => {
     );
 
     if (created) {
-      payBill(created.id, mode, details);
+      payBill(created, mode, details);
       setShowDirectBillModal(false);
       setShowDirectSplitModal(false);
 

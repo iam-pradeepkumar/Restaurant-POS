@@ -94,7 +94,7 @@ interface RestaurantContextType {
   // Table Actions
   addTable: (table: Omit<Table, 'id' | 'currentGuests' | 'status'> & { id?: string }) => Table;
   updateTable: (id: string, updates: Partial<Table>) => void;
-  deleteTable: (id: string) => void;
+  deleteTable: (id: string, force?: boolean) => void;
   markCustomerFinished: (tableId: string, partyId?: string) => void;
   seatGuests: (
     tableId: string,
@@ -209,6 +209,16 @@ const STORAGE_KEYS = {
   CART_INSTRUCTIONS: 'gl_pos_v5_cart_instructions',
   CONSUMPTIONS: 'gl_pos_v5_consumptions',
   CANCELLATIONS: 'gl_pos_v5_cancellations',
+  DELETED_IDS: 'gl_pos_v5_deleted_ids',
+};
+
+const getStoredDeletedIds = (): Set<string> => {
+  if (typeof window === 'undefined') return new Set();
+  try {
+    const raw = localStorage.getItem('gl_pos_v5_deleted_ids');
+    if (raw) return new Set(JSON.parse(raw));
+  } catch {}
+  return new Set();
 };
 
 // Purge any stale mock data previously cached in browser localStorage on Render or other domains
@@ -240,23 +250,31 @@ export const RestaurantProvider: React.FC<{ children: React.ReactNode }> = ({ ch
   });
 
   const [tables, setTables] = useState<Table[]>(() => {
+    const deleted = getStoredDeletedIds();
     try {
       const stored = localStorage.getItem(STORAGE_KEYS.TABLES);
-      if (stored) return JSON.parse(stored);
+      if (stored) {
+        const parsed = JSON.parse(stored);
+        if (Array.isArray(parsed)) return parsed.filter((t: Table) => !deleted.has(t.id));
+      }
     } catch {
       // ignore
     }
-    return INITIAL_TABLES;
+    return INITIAL_TABLES.filter((t) => !deleted.has(t.id));
   });
 
   const [menu, setMenu] = useState<MenuItem[]>(() => {
+    const deleted = getStoredDeletedIds();
     try {
       const stored = localStorage.getItem(STORAGE_KEYS.MENU);
-      if (stored) return JSON.parse(stored);
+      if (stored) {
+        const parsed = JSON.parse(stored);
+        if (Array.isArray(parsed)) return parsed.filter((m: MenuItem) => !deleted.has(m.id));
+      }
     } catch {
       // ignore
     }
-    return INITIAL_MENU;
+    return INITIAL_MENU.filter((m) => !deleted.has(m.id));
   });
 
   const [orders, setOrders] = useState<Order[]>(() => {
@@ -439,7 +457,21 @@ export const RestaurantProvider: React.FC<{ children: React.ReactNode }> = ({ ch
   const hasSeededStaffRef = useRef(false);
   const prevOrdersMapRef = useRef<Map<string, Order>>(new Map());
   const lastServerVersionRef = useRef(0);
-  const deletedIdsRef = useRef<Set<string>>(new Set());
+  const deletedIdsRef = useRef<Set<string>>(getStoredDeletedIds());
+
+  const persistDeletedId = useCallback((id: string) => {
+    deletedIdsRef.current.add(id);
+    try {
+      localStorage.setItem(STORAGE_KEYS.DELETED_IDS, JSON.stringify(Array.from(deletedIdsRef.current)));
+    } catch {}
+  }, []);
+
+  const unpersistDeletedId = useCallback((id: string) => {
+    deletedIdsRef.current.delete(id);
+    try {
+      localStorage.setItem(STORAGE_KEYS.DELETED_IDS, JSON.stringify(Array.from(deletedIdsRef.current)));
+    } catch {}
+  }, []);
 
   // Real-time synchronization with Firebase Cloud Firestore (runs once on mount)
   useEffect(() => {
@@ -760,7 +792,14 @@ export const RestaurantProvider: React.FC<{ children: React.ReactNode }> = ({ ch
           return data.bills;
         });
       }
-      if (Array.isArray(data.tables) && (data.tables.length > 0 || isExplicitReset)) {
+      if (Array.isArray(data.deletedIds)) {
+        data.deletedIds.forEach((id: string) => deletedIdsRef.current.add(id));
+        try {
+          localStorage.setItem(STORAGE_KEYS.DELETED_IDS, JSON.stringify(Array.from(deletedIdsRef.current)));
+        } catch {}
+      }
+
+      if (Array.isArray(data.tables)) {
         const filtered = data.tables.filter((t: Table) => !deletedIdsRef.current.has(t.id));
         const sorted = [...filtered].sort((a, b) => a.number - b.number);
         setTables((prev) => {
@@ -784,35 +823,33 @@ export const RestaurantProvider: React.FC<{ children: React.ReactNode }> = ({ ch
         });
       }
       if (Array.isArray(data.stock)) {
+        const filtered = data.stock.filter((s: StockItem) => !deletedIdsRef.current.has(s.id));
         setStock((prev) => {
-          const merged = mergeById(prev, data.stock);
-          if (JSON.stringify(prev) === JSON.stringify(merged)) return prev;
+          if (JSON.stringify(prev) === JSON.stringify(filtered)) return prev;
           try {
-            localStorage.setItem(STORAGE_KEYS.STOCK, JSON.stringify(merged));
+            localStorage.setItem(STORAGE_KEYS.STOCK, JSON.stringify(filtered));
           } catch {}
-          return merged;
+          return filtered;
         });
       }
       if (Array.isArray(data.menu)) {
         const filtered = data.menu.filter((m: MenuItem) => !deletedIdsRef.current.has(m.id));
         setMenu((prev) => {
-          const merged = mergeById(prev, filtered);
-          if (JSON.stringify(prev) === JSON.stringify(merged)) return prev;
+          if (JSON.stringify(prev) === JSON.stringify(filtered)) return prev;
           try {
-            localStorage.setItem(STORAGE_KEYS.MENU, JSON.stringify(merged));
+            localStorage.setItem(STORAGE_KEYS.MENU, JSON.stringify(filtered));
           } catch {}
-          return merged;
+          return filtered;
         });
       }
-      if (Array.isArray(data.staff) && (data.staff.length > 0 || isExplicitReset)) {
+      if (Array.isArray(data.staff)) {
         const filtered = data.staff.filter((s: User) => !deletedIdsRef.current.has(s.id));
         setStaff((prev) => {
-          const merged = mergeById(prev, filtered);
-          if (JSON.stringify(prev) === JSON.stringify(merged)) return prev;
+          if (JSON.stringify(prev) === JSON.stringify(filtered)) return prev;
           try {
-            localStorage.setItem(STORAGE_KEYS.STAFF, JSON.stringify(merged));
+            localStorage.setItem(STORAGE_KEYS.STAFF, JSON.stringify(filtered));
           } catch {}
-          return merged;
+          return filtered;
         });
       }
       if (Array.isArray(data.expenses)) {
@@ -1141,6 +1178,7 @@ export const RestaurantProvider: React.FC<{ children: React.ReactNode }> = ({ ch
         activities?: ActivityLog[];
         settings?: RestaurantSettings;
         staff?: User[];
+        deletedIds?: string[];
       },
       extraEvent?: { type: string; payload?: unknown }
     ) => {
@@ -1160,6 +1198,7 @@ export const RestaurantProvider: React.FC<{ children: React.ReactNode }> = ({ ch
           activities: customPayload?.activities ?? activities,
           settings: customPayload?.settings ?? settings,
           staff: customPayload?.staff ?? staff,
+          deletedIds: customPayload?.deletedIds ?? Array.from(deletedIdsRef.current),
         };
 
         // Write directly to localStorage so it is available synchronously
@@ -1176,6 +1215,7 @@ export const RestaurantProvider: React.FC<{ children: React.ReactNode }> = ({ ch
         if (customPayload?.activities) localStorage.setItem(STORAGE_KEYS.ACTIVITIES, JSON.stringify(customPayload.activities));
         if (customPayload?.settings) localStorage.setItem(STORAGE_KEYS.SETTINGS, JSON.stringify(customPayload.settings));
         if (customPayload?.staff) localStorage.setItem(STORAGE_KEYS.STAFF, JSON.stringify(customPayload.staff));
+        if (customPayload?.deletedIds) localStorage.setItem(STORAGE_KEYS.DELETED_IDS, JSON.stringify(customPayload.deletedIds));
 
         // Also synchronize to the server state endpoint for instant cross-device delivery
         const syncBody = {
@@ -1248,8 +1288,15 @@ export const RestaurantProvider: React.FC<{ children: React.ReactNode }> = ({ ch
             setOrders(sorted);
             localStorage.setItem(STORAGE_KEYS.ORDERS, JSON.stringify(sorted));
           }
-          if (Array.isArray(data.tables) && data.tables.length > 0) {
-            const sorted = [...data.tables].sort((a, b) => a.number - b.number);
+          if (Array.isArray(data.deletedIds)) {
+            data.deletedIds.forEach((id: string) => deletedIdsRef.current.add(id));
+            try {
+              localStorage.setItem(STORAGE_KEYS.DELETED_IDS, JSON.stringify(Array.from(deletedIdsRef.current)));
+            } catch {}
+          }
+          if (Array.isArray(data.tables)) {
+            const filtered = data.tables.filter((t: Table) => !deletedIdsRef.current.has(t.id));
+            const sorted = [...filtered].sort((a, b) => a.number - b.number);
             setTables(sorted);
             localStorage.setItem(STORAGE_KEYS.TABLES, JSON.stringify(sorted));
           }
@@ -1261,17 +1308,20 @@ export const RestaurantProvider: React.FC<{ children: React.ReactNode }> = ({ ch
             setPayments(data.payments);
             localStorage.setItem(STORAGE_KEYS.PAYMENTS, JSON.stringify(data.payments));
           }
-          if (Array.isArray(data.stock) && data.stock.length > 0) {
-            setStock(data.stock);
-            localStorage.setItem(STORAGE_KEYS.STOCK, JSON.stringify(data.stock));
+          if (Array.isArray(data.stock)) {
+            const filtered = data.stock.filter((s: StockItem) => !deletedIdsRef.current.has(s.id));
+            setStock(filtered);
+            localStorage.setItem(STORAGE_KEYS.STOCK, JSON.stringify(filtered));
           }
-          if (Array.isArray(data.menu) && data.menu.length > 0) {
-            setMenu(data.menu);
-            localStorage.setItem(STORAGE_KEYS.MENU, JSON.stringify(data.menu));
+          if (Array.isArray(data.menu)) {
+            const filtered = data.menu.filter((m: MenuItem) => !deletedIdsRef.current.has(m.id));
+            setMenu(filtered);
+            localStorage.setItem(STORAGE_KEYS.MENU, JSON.stringify(filtered));
           }
-          if (Array.isArray(data.staff) && data.staff.length > 0) {
-            setStaff(data.staff);
-            localStorage.setItem(STORAGE_KEYS.STAFF, JSON.stringify(data.staff));
+          if (Array.isArray(data.staff)) {
+            const filtered = data.staff.filter((s: User) => !deletedIdsRef.current.has(s.id));
+            setStaff(filtered);
+            localStorage.setItem(STORAGE_KEYS.STAFF, JSON.stringify(filtered));
           }
           if (Array.isArray(data.expenses)) {
             setExpenses(data.expenses);
@@ -1406,7 +1456,7 @@ export const RestaurantProvider: React.FC<{ children: React.ReactNode }> = ({ ch
   const addTable = useCallback(
     (tableData: Omit<Table, 'id' | 'currentGuests' | 'status'> & { id?: string }): Table => {
       const newId = tableData.id || `table-${Date.now()}`;
-      deletedIdsRef.current.delete(newId);
+      unpersistDeletedId(newId);
       const cap = tableData.capacity || 4;
       const newTable: Table = {
         id: newId,
@@ -1430,7 +1480,7 @@ export const RestaurantProvider: React.FC<{ children: React.ReactNode }> = ({ ch
       });
       return newTable;
     },
-    [tables, broadcastSync, addToast]
+    [tables, unpersistDeletedId, broadcastSync, addToast]
   );
 
   const updateTable = useCallback(
@@ -1464,9 +1514,11 @@ export const RestaurantProvider: React.FC<{ children: React.ReactNode }> = ({ ch
   );
 
   const deleteTable = useCallback(
-    (id: string) => {
+    (id: string, force = true) => {
       const target = tables.find((t) => t.id === id);
-      if (target && target.status !== 'Empty') {
+      if (!target) return;
+
+      if (!force && target.status !== 'Empty') {
         addToast({
           title: 'Cannot Delete Table',
           message: `${target.name} has active guests or pending orders. Clear it first.`,
@@ -1474,18 +1526,38 @@ export const RestaurantProvider: React.FC<{ children: React.ReactNode }> = ({ ch
         });
         return;
       }
-      deletedIdsRef.current.add(id);
+
+      persistDeletedId(id);
       const updatedTables = tables.filter((t) => t.id !== id);
       setTables(updatedTables);
-      broadcastSync({ tables: updatedTables });
+
+      // Clean up active orders for this table to prevent orphaned states
+      const updatedOrders = orders.filter(
+        (o) => o.tableId !== id || o.status === 'Delivered' || o.status === 'Cancelled'
+      );
+      if (updatedOrders.length !== orders.length) {
+        setOrders(updatedOrders);
+      }
+
+      broadcastSync(
+        {
+          tables: updatedTables,
+          orders: updatedOrders,
+          deletedIds: Array.from(deletedIdsRef.current),
+        },
+        { type: 'TABLE_DELETED', payload: { tableId: id, tableName: target.name } }
+      );
+
+      fetch(`/api/tables/${encodeURIComponent(id)}`, { method: 'DELETE' }).catch(() => {});
       deleteDocument('tables', id);
+
       addToast({
         title: 'Table Removed',
-        message: `${target?.name || 'Table'} has been deleted.`,
+        message: `${target.name} has been deleted from all staff dashboards.`,
         type: 'info',
       });
     },
-    [tables, broadcastSync, addToast]
+    [tables, orders, persistDeletedId, broadcastSync, addToast]
   );
 
   const markCustomerFinished = useCallback(
@@ -3614,14 +3686,14 @@ export const RestaurantProvider: React.FC<{ children: React.ReactNode }> = ({ ch
         ...item,
         id: `menu-${Date.now()}`,
       };
-      deletedIdsRef.current.delete(newItem.id);
+      unpersistDeletedId(newItem.id);
       const updatedMenu = [...menu, newItem];
       setMenu(updatedMenu);
       broadcastSync({ menu: updatedMenu });
       saveDocument('menu', newItem.id, newItem as unknown as Record<string, unknown>);
       return newItem;
     },
-    [menu, broadcastSync]
+    [menu, unpersistDeletedId, broadcastSync]
   );
 
   const updateMenuItem = useCallback(
@@ -3645,13 +3717,31 @@ export const RestaurantProvider: React.FC<{ children: React.ReactNode }> = ({ ch
 
   const deleteMenuItem = useCallback(
     (id: string) => {
-      deletedIdsRef.current.add(id);
+      const target = menu.find((m) => m.id === id);
+      persistDeletedId(id);
       const updatedMenu = menu.filter((m) => m.id !== id);
       setMenu(updatedMenu);
-      broadcastSync({ menu: updatedMenu });
+
+      broadcastSync(
+        {
+          menu: updatedMenu,
+          deletedIds: Array.from(deletedIdsRef.current),
+        },
+        { type: 'MENU_DELETED', payload: { menuItemId: id, name: target?.name } }
+      );
+
+      fetch(`/api/menu/${encodeURIComponent(id)}`, { method: 'DELETE' }).catch(() => {});
       deleteDocument('menu', id);
+
+      if (target) {
+        addToast({
+          title: 'Dish Deleted',
+          message: `${target.name} was removed from the menu and all staff dashboards.`,
+          type: 'info',
+        });
+      }
     },
-    [menu, broadcastSync]
+    [menu, persistDeletedId, broadcastSync, addToast]
   );
 
   const loadStarterMenu = useCallback(() => {
