@@ -146,7 +146,7 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({ bill, isOpen, onClos
               )}
               {bill.taxAmount > 0 && (
                 <div className="flex justify-between text-slate-600">
-                  <span>GST ({bill.taxPercent}%):</span>
+                  <span>Tax ({bill.taxPercent}%):</span>
                   <span>{formatINR(bill.taxAmount)}</span>
                 </div>
               )}

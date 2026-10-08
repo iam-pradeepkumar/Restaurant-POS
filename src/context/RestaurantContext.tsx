@@ -321,7 +321,7 @@ const getStoredDeletedIds = (): Set<string> => {
 };
 
 // Purge any yesterday/stale test data previously cached in browser localStorage on Render or other domains
-const MOCK_CLEANSED_FLAG = 'vaananba_mock_purged_v8';
+const MOCK_CLEANSED_FLAG = 'vaananba_mock_purged_v9';
 if (typeof window !== 'undefined') {
   try {
     if (localStorage.getItem(MOCK_CLEANSED_FLAG) !== 'true') {
@@ -331,6 +331,10 @@ if (typeof window !== 'undefined') {
       localStorage.removeItem(STORAGE_KEYS.CARTS);
       localStorage.removeItem(STORAGE_KEYS.CART_INSTRUCTIONS);
       localStorage.removeItem(STORAGE_KEYS.ACTIVITIES);
+      localStorage.removeItem(STORAGE_KEYS.EXPENSES);
+      localStorage.removeItem(STORAGE_KEYS.RESTOCK);
+      localStorage.removeItem(STORAGE_KEYS.CANCELLATIONS);
+      localStorage.removeItem(STORAGE_KEYS.CONSUMPTIONS);
       localStorage.setItem(MOCK_CLEANSED_FLAG, 'true');
     }
   } catch {}

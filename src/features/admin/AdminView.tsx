@@ -193,7 +193,14 @@ export const AdminView: React.FC = () => {
     return getLocalDateStr(d) === todayStr;
   };
   const todaySales = payments
-    .filter((p) => isToday(p.timestamp))
+    .filter((p) => {
+      if (!isToday(p.timestamp)) return false;
+      const bill = bills.find((b) => b.id === p.billId);
+      if (!bill) return true;
+      const billOrders = orders.filter((o) => bill.orderIds?.includes(o.id));
+      if (billOrders.length === 0) return true;
+      return billOrders.every((o) => isToday(o.createdAt));
+    })
     .reduce((sum, p) => sum + (Number(p.amount) || 0), 0);
   const todayOrdersCount = orders.filter((o) => isToday(o.createdAt)).length;
   const occupiedTablesCount = tables.filter((t) => t.status === 'Active' || t.status === 'Pending').length;
@@ -917,7 +924,7 @@ export const AdminView: React.FC = () => {
           head: [
             [
               'Total Sales Revenue',
-              'GST Collected',
+              'Tax Collected',
               'Discounts Granted',
               'Expenses Logged (Mark)',
               'Settled Bills',
@@ -1741,11 +1748,11 @@ export const AdminView: React.FC = () => {
 
       currentOffset += 4.5;
       doc.setTextColor(71, 85, 105);
-      doc.text(`CGST (${effectiveGstPercent / 2}%):`, 72, finalY + currentOffset);
+      doc.text(`Tax 1 (${effectiveGstPercent / 2}%):`, 72, finalY + currentOffset);
       doc.text(`Rs. ${cgst}`, 134, finalY + currentOffset, { align: 'right' });
 
       currentOffset += 4.5;
-      doc.text(`SGST (${effectiveGstPercent / 2}%):`, 72, finalY + currentOffset);
+      doc.text(`Tax 2 (${effectiveGstPercent / 2}%):`, 72, finalY + currentOffset);
       doc.text(`Rs. ${sgst}`, 134, finalY + currentOffset, { align: 'right' });
 
       currentOffset += 5;
@@ -8327,7 +8334,7 @@ export const AdminView: React.FC = () => {
                     onChange={(e) => setModalReportType(e.target.value)}
                     className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-xs font-bold text-slate-900 focus:ring-2 focus:ring-emerald-500 focus:outline-none"
                   >
-                    <option value="summary">Executive Summary &amp; P&amp;L (Bills, GST, Expenses)</option>
+                    <option value="summary">Executive Summary &amp; P&amp;L (Bills, Tax, Expenses)</option>
                     <option value="orders">Orders &amp; Kitchen Tickets Ledger</option>
                     <option value="discounts">Customer Discounts &amp; Authorizations Audit</option>
                     <option value="cancellations">Order Cancellations &amp; Voids Audit</option>

@@ -194,7 +194,7 @@ export async function generateBillImage(params: BillImageParams): Promise<{ data
     y += 18;
     ctx.fillStyle = '#4B5563';
     ctx.textAlign = 'left';
-    ctx.fillText('GST (CGST + SGST 5%):', width - padding - 220, y);
+    ctx.fillText('Tax (5%):', width - padding - 220, y);
     ctx.textAlign = 'right';
     ctx.fillText(`₹ ${params.taxAmount.toFixed(2)}`, width - padding - 10, y);
   }
