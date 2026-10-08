@@ -1,4 +1,4 @@
-import React, { Component, ErrorInfo } from 'react';
+import React from 'react';
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { RestaurantProvider, useRestaurant } from './context/RestaurantContext';
 import { LoginView } from './features/auth/LoginView';
@@ -7,58 +7,9 @@ import { KitchenView } from './features/kitchen/KitchenView';
 import { BillingView } from './features/billing/BillingView';
 import { AdminView } from './features/admin/AdminView';
 import { ToastContainer } from './components/common/Toast';
+import { ErrorBoundary } from './components/common/ErrorBoundary';
 import { UserRole } from './types';
-import { ShieldAlert, LogOut, RefreshCw } from 'lucide-react';
-
-// Error Boundary for runtime fault tolerance
-interface ErrorBoundaryState {
-  hasError: boolean;
-  error?: Error;
-}
-
-class ErrorBoundary extends Component<{ children: React.ReactNode }, ErrorBoundaryState> {
-  constructor(props: { children: React.ReactNode }) {
-    super(props);
-    this.state = { hasError: false };
-  }
-
-  static getDerivedStateFromError(error: Error): ErrorBoundaryState {
-    return { hasError: true, error };
-  }
-
-  componentDidCatch(error: Error, errorInfo: ErrorInfo) {
-    console.error('[React ErrorBoundary caught error]:', error, errorInfo);
-  }
-
-  render() {
-    if (this.state.hasError) {
-      return (
-        <div className="min-h-screen bg-slate-900 flex items-center justify-center p-4">
-          <div className="max-w-md w-full bg-white rounded-3xl p-6 sm:p-8 text-center space-y-4 shadow-2xl">
-            <div className="w-16 h-16 rounded-2xl bg-amber-50 border border-amber-200 text-amber-600 flex items-center justify-center mx-auto">
-              <ShieldAlert className="w-8 h-8" />
-            </div>
-            <h2 className="text-xl font-black text-slate-900">Application Error</h2>
-            <p className="text-xs text-slate-500">
-              A temporary display error occurred. Your database records remain securely saved on the server.
-            </p>
-            <button
-              onClick={() => {
-                this.setState({ hasError: false });
-                window.location.reload();
-              }}
-              className="w-full py-3 bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs rounded-xl flex items-center justify-center gap-2 cursor-pointer shadow-md"
-            >
-              <RefreshCw className="w-4 h-4" />
-              <span>Reload Terminal</span>
-            </button>
-          </div>
-        </div>
-      );
-    }
-    return this.props.children;
-  }
-}
+import { ShieldAlert, LogOut } from 'lucide-react';
 
 // Role route mappings
 const ROLE_PATHS: Record<UserRole, string> = {
@@ -114,7 +65,7 @@ const ProtectedRoute: React.FC<{
     }
   }
 
-  // If role is allowed (or admin can inspect any screen)
+  // If role is allowed (or admin can inspect any screen if desired, or strictly route to their dashboard)
   if (!allowedRoles.includes(currentUser.role) && currentUser.role !== 'admin') {
     return <Navigate to={ROLE_PATHS[currentUser.role] || '/login'} replace />;
   }
@@ -135,8 +86,8 @@ const RootRedirect: React.FC = () => {
 
 export default function App() {
   return (
-    <ErrorBoundary>
-      <RestaurantProvider>
+    <RestaurantProvider>
+      <ErrorBoundary>
         <BrowserRouter>
           <div className="min-h-screen bg-[#F3FAF6] text-slate-800 font-sans relative antialiased selection:bg-emerald-100 selection:text-emerald-900">
             <ToastContainer />
@@ -184,7 +135,7 @@ export default function App() {
             </Routes>
           </div>
         </BrowserRouter>
-      </RestaurantProvider>
-    </ErrorBoundary>
+      </ErrorBoundary>
+    </RestaurantProvider>
   );
 }
