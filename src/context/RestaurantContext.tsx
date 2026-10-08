@@ -387,6 +387,7 @@ export const RestaurantProvider: React.FC<{ children: React.ReactNode }> = ({ ch
           return parsed.filter((o: Order) => {
             if (!o.createdAt) return false;
             const d = new Date(o.createdAt);
+            if (isNaN(d.getTime())) return false;
             const isToday = d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth() && d.getDate() === now.getDate();
             return isToday || o.status === 'Pending' || o.status === 'Preparing';
           });
@@ -409,6 +410,7 @@ export const RestaurantProvider: React.FC<{ children: React.ReactNode }> = ({ ch
             if (b.status === 'Open') return true;
             if (!b.paidAt) return false;
             const d = new Date(b.paidAt);
+            if (isNaN(d.getTime())) return false;
             return d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth() && d.getDate() === now.getDate();
           });
         }
@@ -449,6 +451,7 @@ export const RestaurantProvider: React.FC<{ children: React.ReactNode }> = ({ ch
           return parsed.filter((p: Payment) => {
             if (!p.timestamp) return false;
             const d = new Date(p.timestamp);
+            if (isNaN(d.getTime())) return false;
             return d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth() && d.getDate() === now.getDate();
           });
         }
