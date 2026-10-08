@@ -380,7 +380,18 @@ export const RestaurantProvider: React.FC<{ children: React.ReactNode }> = ({ ch
   const [orders, setOrders] = useState<Order[]>(() => {
     try {
       const stored = localStorage.getItem(STORAGE_KEYS.ORDERS);
-      if (stored) return JSON.parse(stored);
+      if (stored) {
+        const parsed = JSON.parse(stored);
+        if (Array.isArray(parsed)) {
+          const now = new Date();
+          return parsed.filter((o: Order) => {
+            if (!o.createdAt) return false;
+            const d = new Date(o.createdAt);
+            const isToday = d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth() && d.getDate() === now.getDate();
+            return isToday || o.status === 'Pending' || o.status === 'Preparing';
+          });
+        }
+      }
     } catch {
       // ignore
     }
@@ -390,7 +401,18 @@ export const RestaurantProvider: React.FC<{ children: React.ReactNode }> = ({ ch
   const [bills, setBills] = useState<Bill[]>(() => {
     try {
       const stored = localStorage.getItem(STORAGE_KEYS.BILLS);
-      if (stored) return JSON.parse(stored);
+      if (stored) {
+        const parsed = JSON.parse(stored);
+        if (Array.isArray(parsed)) {
+          const now = new Date();
+          return parsed.filter((b: Bill) => {
+            if (b.status === 'Open') return true;
+            if (!b.paidAt) return false;
+            const d = new Date(b.paidAt);
+            return d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth() && d.getDate() === now.getDate();
+          });
+        }
+      }
     } catch {
       // ignore
     }
@@ -420,7 +442,17 @@ export const RestaurantProvider: React.FC<{ children: React.ReactNode }> = ({ ch
   const [payments, setPayments] = useState<Payment[]>(() => {
     try {
       const stored = localStorage.getItem(STORAGE_KEYS.PAYMENTS);
-      if (stored) return JSON.parse(stored);
+      if (stored) {
+        const parsed = JSON.parse(stored);
+        if (Array.isArray(parsed)) {
+          const now = new Date();
+          return parsed.filter((p: Payment) => {
+            if (!p.timestamp) return false;
+            const d = new Date(p.timestamp);
+            return d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth() && d.getDate() === now.getDate();
+          });
+        }
+      }
     } catch {
       // ignore
     }
@@ -2246,11 +2278,12 @@ export const RestaurantProvider: React.FC<{ children: React.ReactNode }> = ({ ch
         );
       }
 
-      const billId =
-        existingBill?.id ||
-        targetParty?.billId ||
-        (table && !targetParty ? table.currentBillId : undefined) ||
-        `bill-${Date.now()}`;
+      let billId = existingBill?.id;
+      if (!billId) {
+        const partyBillOpen = targetParty?.billId ? bills.find((b) => b.id === targetParty.billId && b.status === 'Open') : undefined;
+        const tableBillOpen = table?.currentBillId ? bills.find((b) => b.id === table.currentBillId && b.status === 'Open') : undefined;
+        billId = partyBillOpen?.id || tableBillOpen?.id || `bill-${Date.now()}`;
+      }
 
       // Check if an active open order already exists for this party/table to consolidate rounds
       let existingOrder: Order | undefined;

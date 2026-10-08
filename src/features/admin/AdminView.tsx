@@ -177,6 +177,21 @@ export const AdminView: React.FC = () => {
   // Compute live KPIs strictly from real activity
   const totalSales = payments.reduce((sum, p) => sum + p.amount, 0);
   const totalOrdersCount = orders.length;
+
+  const now = new Date();
+  const isToday = (dateStr?: string) => {
+    if (!dateStr) return false;
+    const d = new Date(dateStr);
+    return (
+      d.getFullYear() === now.getFullYear() &&
+      d.getMonth() === now.getMonth() &&
+      d.getDate() === now.getDate()
+    );
+  };
+  const todaySales = payments
+    .filter((p) => isToday(p.timestamp))
+    .reduce((sum, p) => sum + (Number(p.amount) || 0), 0);
+  const todayOrdersCount = orders.filter((o) => isToday(o.createdAt)).length;
   const occupiedTablesCount = tables.filter((t) => t.status === 'Active' || t.status === 'Pending').length;
   const lowStockCount = stock.filter((s) => s.quantity <= s.alertLevel).length;
 
@@ -2325,17 +2340,17 @@ export const AdminView: React.FC = () => {
               {/* 4 KPI Cards (as designed) */}
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
                 <StatCard
-                  title="Total Sales"
-                  value={formatINR(totalSales)}
-                  trend={{ text: '↑ 12% vs. yesterday', isPositive: true }}
+                  title="Today's Sales"
+                  value={formatINR(todaySales)}
+                  trend={{ text: "Today's gross revenue", isPositive: true }}
                   icon={<DollarSign className="w-6 h-6 text-emerald-600" />}
                   iconBgColor="bg-emerald-50 text-emerald-600"
                 />
 
                 <StatCard
-                  title="Total Orders"
-                  value={totalOrdersCount}
-                  trend={{ text: '↑ 8% vs. yesterday', isPositive: true }}
+                  title="Today's Orders"
+                  value={todayOrdersCount}
+                  trend={{ text: "Today's order count", isPositive: true }}
                   icon={<ClipboardList className="w-6 h-6 text-blue-600" />}
                   iconBgColor="bg-blue-50 text-blue-600"
                   onClick={() => setActiveTab('orders')}

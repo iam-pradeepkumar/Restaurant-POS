@@ -235,26 +235,19 @@ export const BillingView: React.FC = () => {
     setCashierOverrideUnlock(false);
   }, [activeTabTableId, activePartyId]);
 
-  // Retrieve ONLY orders belonging to the CURRENT OPEN BILL and active party
+  // Retrieve ONLY orders belonging to the CURRENT OPEN BILL and active party or current table
   const tableOrders = isCurrentTableEmpty
     ? []
-    : activeParty
+    : currentTable
     ? orders.filter(
         (o) =>
-          o.tableId === currentTable?.id &&
-          (o.partyId === activeParty.id ||
-            (currentBill && (currentBill.orderIds || []).includes(o.id)) ||
-            (activeParty.billId && o.billId === activeParty.billId)) &&
-          (!o.billId || bills.find((b) => b.id === o.billId)?.status === 'Open') &&
-          o.status !== 'Cancelled'
-      )
-    : currentBill && currentBill.status === 'Open'
-    ? orders.filter(
-        (o) =>
-          ((currentBill.orderIds || []).includes(o.id) ||
-            o.billId === currentBill.id ||
-            (o.tableId === currentTable?.id && (!o.billId || bills.find((b) => b.id === o.billId)?.status === 'Open'))) &&
-          o.status !== 'Cancelled'
+          o.tableId === currentTable.id &&
+          o.status !== 'Cancelled' &&
+          (
+            (activeParty ? (o.partyId === activeParty.id || (activeParty.billId && o.billId === activeParty.billId)) : true) ||
+            (currentBill ? (currentBill.orderIds || []).includes(o.id) || o.billId === currentBill.id : true) ||
+            (!o.billId || bills.find((b) => b.id === o.billId)?.status === 'Open')
+          )
       )
     : [];
 
