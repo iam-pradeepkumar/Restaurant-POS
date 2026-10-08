@@ -1,24 +1,16 @@
-import dns from 'node:dns';
-try {
-  dns.setDefaultResultOrder('ipv4first');
-} catch {}
+import { createClient } from '@supabase/supabase-js';
 
-import pkg from 'pg';
-const { Pool } = pkg;
+const supabaseUrl = process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL || '';
+const supabaseKey = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_ANON_KEY || process.env.VITE_SUPABASE_ANON_KEY || '';
 
-const connectionString = process.env.DATABASE_URL || '';
-
-let activePool: any = connectionString ? new Pool({
-  connectionString,
-  ssl: { rejectUnauthorized: false },
-  connectionTimeoutMillis: 3000,
+export const supabase = (supabaseUrl && supabaseKey) ? createClient(supabaseUrl, supabaseKey, {
+  auth: { persistSession: false }
 }) : null;
 
-if (activePool) {
-  activePool.on('error', (err: any) => {
-    console.warn('[Server] Supabase pool disconnected. Switching to local persistence.');
-    activePool = null;
-  });
+if (supabase) {
+  console.log('[Server] Initialized Supabase REST client using API keys');
+} else {
+  console.warn('[Server] Supabase API keys not configured. Using local JSON storage persistence.');
 }
 
 const TABLES = [
@@ -38,99 +30,80 @@ const TABLES = [
 ];
 
 export async function loadStateFromSupabase(): Promise<any | null> {
-  if (!activePool) {
+  if (!supabase) {
     return null;
   }
   try {
-    const client = await activePool.connect();
-    try {
-      const state: any = {
-        version: 1,
-        timestamp: new Date().toISOString(),
-        orders: [],
-        bills: [],
-        tables: [],
-        payments: [],
-        stock: [],
-        menu: [],
-        staff: [],
-        settings: null,
-        expenses: [],
-        cancellations: [],
-        consumptions: [],
-        restockRecords: [],
-        activities: [],
-      };
+    const state: any = {
+      version: 1,
+      timestamp: new Date().toISOString(),
+      orders: [],
+      bills: [],
+      tables: [],
+      payments: [],
+      stock: [],
+      menu: [],
+      staff: [],
+      settings: null,
+      expenses: [],
+      cancellations: [],
+      consumptions: [],
+      restockRecords: [],
+      activities: [],
+    };
 
-      for (const t of TABLES) {
-        const queryTable = t === 'restockRecords' ? 'restock_records' : t;
-        const res = await client.query(`SELECT id, data FROM ${queryTable}`);
+    for (const t of TABLES) {
+      const queryTable = t === 'restockRecords' ? 'restock_records' : t;
+      const { data, error } = await supabase.from(queryTable).select('id, data');
+      if (error) {
+        console.warn(`[Server] Supabase load error for ${queryTable}:`, error.message);
+        continue;
+      }
+      if (data) {
         if (t === 'settings') {
-          state.settings = res.rows[0]?.data || null;
+          state.settings = data[0]?.data || null;
         } else {
-          state[t] = res.rows.map((row) => row.data);
+          state[t] = data.map((row: any) => row.data);
         }
       }
-      console.log('[Server] Successfully loaded state from Supabase PostgreSQL');
-      return state;
-    } finally {
-      client.release();
     }
+    console.log('[Server] Successfully loaded state from Supabase via API keys');
+    return state;
   } catch (err: any) {
-    console.warn('[Server] Supabase unreachable. Using local storage persistence.');
-    activePool = null;
+    console.warn('[Server] Supabase API load warning:', err.message);
     return null;
   }
 }
 
 export async function persistStateToSupabase(state: any): Promise<void> {
-  if (!activePool) return;
+  if (!supabase) return;
   try {
-    const client = await activePool.connect();
-    try {
-      await client.query('BEGIN');
-      for (const t of TABLES) {
-        const queryTable = t === 'restockRecords' ? 'restock_records' : t;
-        if (t === 'settings') {
-          if (state.settings) {
-            await client.query(
-              `INSERT INTO settings (id, data) VALUES ('main', $1) ON CONFLICT (id) DO UPDATE SET data = $1, updated_at = NOW()`,
-              [JSON.stringify(state.settings)]
-            );
-          }
-        } else {
-          const items = Array.isArray(state[t]) ? state[t] : [];
-          const currentIds = items.map((item: any) => String(item.id)).filter(Boolean);
+    for (const t of TABLES) {
+      const queryTable = t === 'restockRecords' ? 'restock_records' : t;
+      if (t === 'settings') {
+        if (state.settings) {
+          await supabase.from(queryTable).upsert({ id: 'main', data: state.settings, updated_at: new Date().toISOString() });
+        }
+      } else {
+        const items = Array.isArray(state[t]) ? state[t] : [];
+        const currentIds = new Set(items.map((item: any) => String(item.id)).filter(Boolean));
 
-          for (const item of items) {
-            if (item && item.id) {
-              await client.query(
-                `INSERT INTO ${queryTable} (id, data) VALUES ($1, $2) ON CONFLICT (id) DO UPDATE SET data = $2, updated_at = NOW()`,
-                [String(item.id), JSON.stringify(item)]
-              );
-            }
+        for (const item of items) {
+          if (item && item.id) {
+            await supabase.from(queryTable).upsert({ id: String(item.id), data: item, updated_at: new Date().toISOString() });
           }
+        }
 
-          if (currentIds.length > 0) {
-            await client.query(
-              `DELETE FROM ${queryTable} WHERE id NOT IN (${currentIds.map((_, i) => `$${i + 1}`).join(', ')})`,
-              currentIds
-            );
-          } else {
-            await client.query(`DELETE FROM ${queryTable}`);
+        const { data: existingRows } = await supabase.from(queryTable).select('id');
+        if (existingRows) {
+          const idsToDelete = existingRows.map((r: any) => r.id).filter((id: string) => !currentIds.has(id));
+          if (idsToDelete.length > 0) {
+            await supabase.from(queryTable).delete().in('id', idsToDelete);
           }
         }
       }
-      await client.query('COMMIT');
-    } catch (err: any) {
-      await client.query('ROLLBACK');
-      console.warn('[Server] Supabase persist disabled due to network error:', err.message);
-      activePool = null;
-    } finally {
-      client.release();
     }
   } catch (err: any) {
-    console.warn('[Server] Supabase connection error during persist (switching to local storage):', err.message);
-    activePool = null;
+    console.warn('[Server] Supabase API persist warning:', err.message);
   }
 }
