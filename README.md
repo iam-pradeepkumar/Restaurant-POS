@@ -1,88 +1,74 @@
 # Vaa Nanba Restaurant POS ("Good Food • Happy People")
 
-A production-grade, multi-terminal Restaurant Point of Sale (POS) system built with React 19, TypeScript, Vite, Tailwind CSS, Express, and Supabase PostgreSQL.
+A role-based, production-ready Restaurant Point of Sale (POS) web application designed for four key restaurant operations: **Waiter**, **Kitchen**, **Cashier (Billing Counter)**, and **Admin Dashboard**.
 
 ---
 
-## 1. Production Architecture Overview
+## 1. Role-Based Login & Credentials
 
-- **Single Source of Truth**: Supabase PostgreSQL accessed strictly through the Express server via `@supabase/supabase-js` using the `SUPABASE_SERVICE_ROLE_KEY`.
-- **Zero Browser Direct Database Access**: The browser talks solely to the Express API with Bearer JWT tokens. Database keys are never exposed in client bundles.
-- **No Ephemeral Data Loss**: All business data resides in PostgreSQL. Container restarts or Render redeployments never wipe data.
-- **Granular Concurrency & Versioning**: Optimistic concurrency control using row-level `version` numbers. Concurrent updates return HTTP 409 conflict and automatically reconcile.
-- **Sub-Second Multi-Terminal Real-Time Sync**: A single authenticated Server-Sent Events (SSE) `/api/events` stream with a 25-second heartbeat pushes granular mutations (`{ resource, id, action, version, row }`) instantly across waiter, kitchen, cashier, and admin screens.
-- **Strict 0% Tax Policy**: Single setting `tax_enabled=false, tax_percent=0`. All bills, thermal receipts, reports, and WhatsApp e-bills compute with 0% tax and zero GST lines.
+Log in using an Employee ID and Password. The system automatically detects the employee's role and directs them to their dedicated dashboard:
 
----
+| Role | Default Employee | Employee ID | Password | Target Dashboard |
+|------|------------------|-------------|----------|------------------|
+| **Waiter** | Ravi | `EMP-101` | `password123` | `/waiter` |
+| **Kitchen Manager** | Chef Suresh | `EMP-201` | `password123` | `/kitchen` |
+| **Cashier** | Riya | `EMP-301` | `password123` | `/billing` |
+| **Admin** | Priya Sharma | `EMP-401` | `password123` | `/admin` |
 
-## 2. Default Roles & Credentials
-
-Log in using an Employee ID and password. The system verifies credentials against bcrypt hashes and issues a signed JWT:
-
-| Role | Employee Name | Employee ID | Target Dashboard |
-| :--- | :--- | :--- | :--- |
-| **Waiter** | Vikram Waiter | `EMP-101` | `/waiter` |
-| **Kitchen Chef** | Chef Anand | `EMP-201` | `/kitchen` |
-| **Cashier** | Riya Cashier | `EMP-301` | `/billing` |
-| **Admin Manager** | Admin Manager | `EMP-401` | `/admin` |
+> **Admin Account Creation**: The restaurant Admin can navigate to **Staff Management**, create new employees with any custom Name, Role, Employee ID (e.g. `EMP-501`), Phone, and Password. The new employee can immediately log in from the login screen.
 
 ---
 
-## 3. Render Web Service Deployment Setup
+## 2. Customer WhatsApp e-Bill Integration (`wa.me`)
 
-### Step A: Configure Render Environment Variables
-In your Render Dashboard (**Web Service -> Environment**), add the following environment variables:
-
-| Variable | Description | Example / Recommended Value |
-| :--- | :--- | :--- |
-| `SUPABASE_URL` | Supabase Project URL | `https://xyzproject.supabase.co` |
-| `SUPABASE_SERVICE_ROLE_KEY` | Supabase service_role secret key | `eyJhbGciOiJIUzI1NiIsIn...` |
-| `JWT_SECRET` | Secret key for signing auth tokens | Any secure 32+ character string |
-| `NODE_ENV` | Runtime environment | `production` |
-| `ALLOW_DEMO_RESET` | Guard for admin demo reset | `false` (default) |
-
-### Step B: Build & Start Commands
-- **Build Command**: `npm install && npm run build`
-- **Start Command**: `npm start`
-- **Health Check Path**: `/healthz`
+1. **Phone Number Collection by Waiter**:
+   - When seating guests or taking an order in the Cart screen, the waiter can input the guest's **WhatsApp phone number** (10 digits) and Customer Name.
+   - The phone number is linked to the table's open order round and active bill.
+2. **Instant Delivery at Cashier**:
+   - At the Billing Counter, the cashier sees the customer's WhatsApp number collected by the waiter.
+   - The cashier clicks **"Send via WhatsApp"** (highlighted in WhatsApp green `#25D366`).
+   - Generates a formatted tax invoice with item breakdown, GST, subtotal, and thank-you message.
+   - Automatically opens WhatsApp via `https://wa.me/91<PHONE>?text=<ENCODED_BILL>` so the customer receives their digital bill instantly.
+   - Cashier can also copy the formatted bill text with one click or print an 80mm thermal receipt.
 
 ---
 
-## 4. Supabase Database Setup & Schema Migration
+## 3. Real-Time Data Flow Diagram
 
-1. Open your **Supabase Dashboard -> SQL Editor**.
-2. Copy and paste the contents of `supabase/schema.sql`.
-3. Click **Run**.
-   - This migration is 100% idempotent and non-destructive.
-   - Preserves all existing rows.
-   - Adds `version`, `updated_at`, `deleted_at` columns and triggers.
-   - Enables Row Level Security (RLS) on all 13 tables with **zero public policies** (securing your database completely against public internet access).
-
----
-
-## 5. Idempotent Data Seeding (`npm run seed`)
-
-To populate initial starter data (4 default employees, starter menu dishes, and 12 restaurant tables):
-
-```bash
-npm run seed
+```
+                 [ Waiter App (Mobile) ]
+              - Seat Guests (Table 1-12)
+              - Collect Customer WhatsApp (+91 XXXXXXXXXX)
+              - Add Menu Items to Cart
+              - Add Chef Instructions
+              - "Send to Kitchen" Action
+                           │
+                           ▼
+          ┌───────────────────────────────────┐
+          │  Local Repository + BroadcastSync  │
+          │     (BroadcastChannel + Storage)  │
+          └───────────────────────────────────┘
+              │                  │                  │
+              ▼                  ▼                  ▼
+      [ Kitchen Display ]  [ Billing Counter ]  [ Admin Portal ]
+      - Live Chime Audio   - Table Occupancy    - Live KPIs
+      - Ticket Stepper     - Customer WhatsApp  - Daily Sales Area Chart
+        (Pending →           Phone Display      - Category Donut
+         Preparing →       - WhatsApp Invoice   - Inventory Alerts
+         Ready →             Delivery (wa.me)   - Staff Management
+         Delivered)        - Cash & UPI Calc      (Create Accounts)
+      - Recipe Stock Deduct- Free Table         - Reset Demo Data
 ```
 
-- **Safety Guarantee**: The seed script checks each table first. It inserts **only** into empty tables and skips any table that already contains records. It never overwrites or deletes existing restaurant data.
-
 ---
 
-## 6. Automated Test Suite
+## 4. Tech Stack
 
-Run the production test suite:
-
-```bash
-npm test
-```
-
-Verifies:
-1. Optimistic concurrency & versioning (HTTP 409 conflict detection).
-2. Event and delta merge logic (higher version wins, soft-delete removes row).
-3. Server-side bill math (strictly zero tax).
-4. Role-Based Access Control (RBAC 403 enforcement).
-5. Idempotent seeding policy (never overwrites existing rows).
+- **React 19** + **TypeScript**
+- **Tailwind CSS v4**
+- **React Router 7** with `ProtectedRoute` role guards
+- **Recharts** for sales & category charts
+- **Lucide React** for icons
+- **Web Audio API** for synthesized kitchen chimes
+- **BroadcastChannel API** for real-time multi-tab synchronization
+- **WhatsApp Direct API** (`wa.me`) for paperless digital invoices
