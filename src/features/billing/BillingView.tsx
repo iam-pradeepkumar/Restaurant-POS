@@ -199,9 +199,12 @@ export const BillingView: React.FC = () => {
     : activeParty
     ? bills.find(
         (b) =>
-          ((activeParty.billId && b.id === activeParty.billId) ||
-            (activeParty.id && b.partyId === activeParty.id && b.tableId === currentTable?.id)) &&
-          b.status === 'Open'
+          b.status === 'Open' &&
+          (
+            (activeParty.billId && b.id === activeParty.billId) ||
+            (b.partyId === activeParty.id && b.tableId === currentTable?.id) ||
+            (b.tableId === currentTable?.id && (!b.partyId || tableParties.length <= 1))
+          )
       )
     : bills.find((b) => (b.id === currentTable?.currentBillId || b.tableId === currentTable?.id) && b.status === 'Open');
 
@@ -244,9 +247,17 @@ export const BillingView: React.FC = () => {
           o.tableId === currentTable.id &&
           o.status !== 'Cancelled' &&
           (
-            (activeParty ? (o.partyId === activeParty.id || (activeParty.billId && o.billId === activeParty.billId)) : true) ||
-            (currentBill ? (currentBill.orderIds || []).includes(o.id) || o.billId === currentBill.id : true) ||
-            (!o.billId || bills.find((b) => b.id === o.billId)?.status === 'Open')
+            activeParty
+              ? (
+                  o.partyId === activeParty.id ||
+                  (activeParty.billId && o.billId === activeParty.billId) ||
+                  (currentBill && (currentBill.orderIds || []).includes(o.id)) ||
+                  (currentBill && o.billId === currentBill.id)
+                ) &&
+                (tableParties.length <= 1 || !o.partyId || o.partyId === activeParty.id)
+              : currentBill
+              ? (currentBill.orderIds || []).includes(o.id) || o.billId === currentBill.id
+              : !o.billId || bills.find((b) => b.id === o.billId)?.status === 'Open'
           )
       )
     : [];
