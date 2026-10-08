@@ -248,6 +248,8 @@ interface RestaurantContextType {
   cancellations: OrderCancellation[];
   cancelOrder: (orderId: string, reason: string, notes?: string) => boolean;
   cancelOrderItem: (orderId: string, itemIndex: number, cancelQuantity: number, reason: string, notes?: string) => boolean;
+  deleteOrder: (id: string) => void;
+  clearAllOrders: () => void;
 
   // Stock Actions
   addStockItem: (item: Omit<StockItem, 'id' | 'lastUpdated'>) => StockItem;
@@ -3438,6 +3440,33 @@ export const RestaurantProvider: React.FC<{ children: React.ReactNode }> = ({ ch
     [orders, bills, cancellations, activities, settings.gstPercent, currentUser, broadcastSync, addToast]
   );
 
+  const deleteOrder = useCallback(
+    (id: string) => {
+      const updatedOrders = orders.filter((o) => o.id !== id);
+      setOrders(updatedOrders);
+      localStorage.setItem(STORAGE_KEYS.ORDERS, JSON.stringify(updatedOrders));
+      broadcastSync({ orders: updatedOrders });
+      deleteDocument('orders', id);
+      addToast({
+        title: 'Order Deleted',
+        message: 'Order has been removed from the system ledger.',
+        type: 'success',
+      });
+    },
+    [orders, broadcastSync, addToast]
+  );
+
+  const clearAllOrders = useCallback(() => {
+    setOrders([]);
+    localStorage.setItem(STORAGE_KEYS.ORDERS, JSON.stringify([]));
+    broadcastSync({ orders: [] });
+    addToast({
+      title: 'All Orders Cleared',
+      message: 'All orders have been cleared from the dashboard ledger.',
+      type: 'success',
+    });
+  }, [broadcastSync, addToast]);
+
   const markBillWhatsAppSent = useCallback(
     (billId: string) => {
       let savedBill: Bill | undefined;
@@ -4282,6 +4311,8 @@ export const RestaurantProvider: React.FC<{ children: React.ReactNode }> = ({ ch
         cancellations,
         cancelOrder,
         cancelOrderItem,
+        deleteOrder,
+        clearAllOrders,
         addStockItem,
         updateStockItem,
         updateStockQuantity,

@@ -150,6 +150,8 @@ export const AdminView: React.FC = () => {
     isCloudConnected,
     refreshServerSync,
     wipeAllSystemData,
+    deleteOrder,
+    clearAllOrders,
   } = useRestaurant();
 
   const [activeTab, setActiveTab] = useState<AdminTab>('dashboard');
@@ -2971,6 +2973,19 @@ export const AdminView: React.FC = () => {
                     <Button
                       variant="outline"
                       size="sm"
+                      onClick={() => {
+                        if (window.confirm('Are you sure you want to clear all orders from the ledger?')) {
+                          clearAllOrders();
+                        }
+                      }}
+                      leftIcon={<Trash2 className="w-4 h-4 text-rose-600" />}
+                      className="border-rose-200 text-rose-700 hover:bg-rose-50"
+                    >
+                      Clear All Orders
+                    </Button>
+                    <Button
+                      variant="outline"
+                      size="sm"
                       onClick={() => handleExportPDF('orders')}
                       leftIcon={<Download className="w-4 h-4 text-emerald-600" />}
                     >
@@ -3215,10 +3230,21 @@ export const AdminView: React.FC = () => {
                                 )}
                               </div>
                             </td>
-                            <td className="py-3.5 px-4 text-right">
+                            <td className="py-3.5 px-4 text-right flex items-center justify-end gap-2">
+                              <button
+                                onClick={() => {
+                                  if (window.confirm(`Are you sure you want to delete Order #${ord.orderNumber}?`)) {
+                                    deleteOrder(ord.id);
+                                  }
+                                }}
+                                className="p-1.5 text-rose-600 hover:text-rose-700 hover:bg-rose-50 rounded-lg transition-colors cursor-pointer"
+                                title="Delete Order"
+                              >
+                                <Trash2 className="w-4 h-4" />
+                              </button>
                               <button
                                 onClick={() => setInspectOrder(ord)}
-                                className="text-emerald-600 hover:text-emerald-700 font-bold cursor-pointer"
+                                className="text-emerald-600 hover:text-emerald-700 font-bold cursor-pointer px-2 py-1"
                               >
                                 Details &gt;
                               </button>
