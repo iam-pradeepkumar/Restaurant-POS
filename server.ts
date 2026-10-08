@@ -11,6 +11,7 @@ import {
   isSupabaseConfigured,
   bootstrapAdminIfNeeded,
 } from './server/supabase.ts';
+import { runFullSeed } from './server/seed.ts';
 import { apiRouter } from './server/api.ts';
 import { requireAuth } from './server/auth.ts';
 import { addSSEClient, removeSSEClient } from './server/events.ts';
@@ -193,6 +194,8 @@ async function startServer() {
       console.log('[Server] Successfully connected to Supabase PostgreSQL (REST service role)');
       // Race-safe bootstrap admin if table is empty
       await bootstrapAdminIfNeeded();
+      // Idempotent initial seed for starter tables, menu, stock
+      await runFullSeed();
     } else {
       console.warn('[Server] WARNING: Supabase health check failed:', health.error);
     }

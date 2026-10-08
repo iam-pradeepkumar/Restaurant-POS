@@ -14,6 +14,7 @@ import {
   formatRow,
   bootstrapAdminIfNeeded,
 } from './supabase.ts';
+import { runFullSeed } from './seed.ts';
 import {
   requireAuth,
   requireRole,
@@ -428,13 +429,13 @@ function registerGenericCrud(
 // Register CRUDs with role permissions
 registerGenericCrud('tables', ['waiter', 'cashier', 'admin']);
 registerGenericCrud('menu', ['admin']);
-registerGenericCrud('stock', ['admin', 'kitchen']);
+registerGenericCrud('stock', ['admin', 'kitchen', 'cashier']);
 registerGenericCrud('staff', ['admin']);
 registerGenericCrud('expenses', ['admin', 'cashier']);
-registerGenericCrud('restockRecords', ['admin', 'kitchen']);
-registerGenericCrud('consumptions', ['kitchen', 'admin']);
+registerGenericCrud('restockRecords', ['admin', 'kitchen', 'cashier']);
+registerGenericCrud('consumptions', ['kitchen', 'admin', 'waiter']);
 registerGenericCrud('activities', ['waiter', 'kitchen', 'cashier', 'admin']);
-registerGenericCrud('cancellations', ['cashier', 'admin']);
+registerGenericCrud('cancellations', ['cashier', 'admin', 'waiter']);
 
 function cleanExtraCols(obj: Record<string, any>): Record<string, any> {
   const clean: Record<string, any> = {};
@@ -459,7 +460,7 @@ registerGenericCrud('orders', ['waiter', 'kitchen', 'cashier', 'admin'], (item) 
 });
 
 // Bills CRUD
-registerGenericCrud('bills', ['cashier', 'admin'], (item) => {
+registerGenericCrud('bills', ['cashier', 'admin', 'waiter'], (item) => {
   const totalVal = item.total ?? item.totalAmount;
   let createdAtVal = item.createdAt;
   if (!createdAtVal && typeof item.id === 'string') {
@@ -481,7 +482,7 @@ registerGenericCrud('bills', ['cashier', 'admin'], (item) => {
 });
 
 // Payments CRUD
-registerGenericCrud('payments', ['cashier', 'admin'], (item) => {
+registerGenericCrud('payments', ['cashier', 'admin', 'waiter'], (item) => {
   return cleanExtraCols({
     bill_id: item.billId,
     payment_mode: item.paymentMode || item.mode,
@@ -564,10 +565,10 @@ apiRouter.post(
       }
 
       const allowedTransitions: Record<string, string[]> = {
-        Pending: ['Preparing', 'Cancelled'],
-        Preparing: ['Ready', 'Cancelled'],
+        Pending: ['Preparing', 'Ready', 'Delivered', 'Cancelled'],
+        Preparing: ['Ready', 'Delivered', 'Cancelled'],
         Ready: ['Delivered', 'Cancelled'],
-        Delivered: [],
+        Delivered: ['Cancelled'],
         Cancelled: [],
       };
 
@@ -624,3 +625,14 @@ apiRouter.post(
     }
   }
 );
+
+// Idempotent Seeding Trigger (Admin only)
+apiRouter.post('/seed', requireAuth, requireRole(['admin']), async (_req: Request, res: Response) => {
+  try {
+    const result = await runFullSeed();
+    res.json({ success: true, ...result });
+  } catch (err: any) {
+    res.status(500).json({ error: err.message || 'Seeding failed' });
+  }
+});
+

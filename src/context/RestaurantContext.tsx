@@ -100,7 +100,7 @@ interface RestaurantContextType {
 
   // Billing Actions
   payBill: (
-    billId: string,
+    billIdOrBill: string | Bill,
     paymentMode: PaymentMode,
     details?: {
       cashReceived?: number;
@@ -165,7 +165,8 @@ interface RestaurantContextType {
   updateSettings: (updates: Partial<RestaurantSettings>) => void;
   resetDemoData: () => void;
   wipeAllSystemData: () => Promise<void>;
-  refreshServerSync: () => Promise<void>;
+  refreshServerSync: (customToken?: string) => Promise<void>;
+  logActivity: (activity: Omit<ActivityLog, 'id' | 'timestamp'>) => void;
 
   // Notifications
   toasts: ToastMessage[];
@@ -282,8 +283,10 @@ export const RestaurantProvider: React.FC<{ children: React.ReactNode }> = ({ ch
   const authFetch = useCallback(
     async (url: string, options: RequestInit = {}): Promise<Response> => {
       const headers = new Headers(options.headers || {});
-      if (authToken) {
-        headers.set('Authorization', `Bearer ${authToken}`);
+      const activeToken =
+        authToken || (typeof window !== 'undefined' ? localStorage.getItem(AUTH_TOKEN_KEY) : null);
+      if (activeToken) {
+        headers.set('Authorization', `Bearer ${activeToken}`);
       }
       if (!headers.has('Content-Type') && options.body && typeof options.body === 'string') {
         headers.set('Content-Type', 'application/json');
@@ -402,41 +405,52 @@ export const RestaurantProvider: React.FC<{ children: React.ReactNode }> = ({ ch
   );
 
   // Initial Snapshot Sync
-  const refreshServerSync = useCallback(async () => {
-    try {
-      const res = await authFetch('/api/sync');
-      if (res.ok) {
-        const data = await res.json();
-        if (data.serverTime) lastSyncedAtRef.current = data.serverTime;
+  const refreshServerSync = useCallback(
+    async (customToken?: string) => {
+      try {
+        const activeToken =
+          customToken ||
+          authToken ||
+          (typeof window !== 'undefined' ? localStorage.getItem(AUTH_TOKEN_KEY) : null);
+        const headers: Record<string, string> = {};
+        if (activeToken) {
+          headers['Authorization'] = `Bearer ${activeToken}`;
+        }
+        const res = await fetch('/api/sync', { headers });
+        if (res.ok) {
+          const data = await res.json();
+          if (data.serverTime) lastSyncedAtRef.current = data.serverTime;
 
-        if (Array.isArray(data.tables)) setTables(data.tables);
-        if (Array.isArray(data.menu)) setMenu(data.menu);
-        if (Array.isArray(data.orders)) {
-          setOrders(data.orders);
-          const map = new Map<string, Order>();
-          data.orders.forEach((o: Order) => map.set(o.id, o));
-          prevOrdersMapRef.current = map;
+          if (Array.isArray(data.tables)) setTables(data.tables);
+          if (Array.isArray(data.menu)) setMenu(data.menu);
+          if (Array.isArray(data.orders)) {
+            setOrders(data.orders);
+            const map = new Map<string, Order>();
+            data.orders.forEach((o: Order) => map.set(o.id, o));
+            prevOrdersMapRef.current = map;
+          }
+          if (Array.isArray(data.bills)) setBills(data.bills);
+          if (Array.isArray(data.stock)) setStock(data.stock);
+          if (Array.isArray(data.staff)) setStaff(data.staff);
+          if (Array.isArray(data.payments)) setPayments(data.payments);
+          if (Array.isArray(data.expenses)) setExpenses(data.expenses);
+          if (Array.isArray(data.restockRecords)) setRestockRecords(data.restockRecords);
+          if (Array.isArray(data.consumptions)) setConsumptions(data.consumptions);
+          if (Array.isArray(data.cancellations)) setCancellations(data.cancellations);
+          if (Array.isArray(data.activities)) setActivities(data.activities);
+          if (Array.isArray(data.settings) && data.settings[0]) {
+            setSettings(data.settings[0]);
+          }
+          setDbError(null);
         }
-        if (Array.isArray(data.bills)) setBills(data.bills);
-        if (Array.isArray(data.stock)) setStock(data.stock);
-        if (Array.isArray(data.staff)) setStaff(data.staff);
-        if (Array.isArray(data.payments)) setPayments(data.payments);
-        if (Array.isArray(data.expenses)) setExpenses(data.expenses);
-        if (Array.isArray(data.restockRecords)) setRestockRecords(data.restockRecords);
-        if (Array.isArray(data.consumptions)) setConsumptions(data.consumptions);
-        if (Array.isArray(data.cancellations)) setCancellations(data.cancellations);
-        if (Array.isArray(data.activities)) setActivities(data.activities);
-        if (Array.isArray(data.settings) && data.settings[0]) {
-          setSettings(data.settings[0]);
-        }
-        setDbError(null);
+      } catch (err: any) {
+        console.warn('[Sync Error]', err);
+      } finally {
+        setIsInitialLoading(false);
       }
-    } catch {
-      // Handled in authFetch
-    } finally {
-      setIsInitialLoading(false);
-    }
-  }, [authFetch]);
+    },
+    [authToken]
+  );
 
   // Delta Sync on Tab Focus / Reconnect
   const fetchDeltaSync = useCallback(async () => {
@@ -550,6 +564,19 @@ export const RestaurantProvider: React.FC<{ children: React.ReactNode }> = ({ ch
         .then(async (res) => {
           if (res.status === 409) {
             const conflictData = await res.json();
+            if (conflictData.current && typeof conflictData.current.version === 'number') {
+              try {
+                const retryRes = await authFetch(`/api/${resource}/${id}`, {
+                  method: 'PATCH',
+                  body: JSON.stringify({ version: conflictData.current.version, ...patchData }),
+                });
+                if (retryRes.ok) {
+                  const retryRow = await retryRes.json();
+                  setList((prev) => prev.map((item) => (item.id === id ? retryRow : item)));
+                  return;
+                }
+              } catch {}
+            }
             if (conflictData.current) {
               setList((prev) => prev.map((item) => (item.id === id ? conflictData.current : item)));
               addToast({
@@ -560,7 +587,10 @@ export const RestaurantProvider: React.FC<{ children: React.ReactNode }> = ({ ch
             }
             return;
           }
-          if (!res.ok) throw new Error(`Failed to update ${resource}`);
+          if (!res.ok) {
+            const errData = await res.json().catch(() => ({}));
+            throw new Error(errData.error || `Failed to update ${resource}`);
+          }
           const updatedRow = await res.json();
           setList((prev) => prev.map((item) => (item.id === id ? updatedRow : item)));
         })
@@ -592,7 +622,10 @@ export const RestaurantProvider: React.FC<{ children: React.ReactNode }> = ({ ch
         body: JSON.stringify(itemData),
       })
         .then(async (res) => {
-          if (!res.ok) throw new Error(`Failed to create ${resource}`);
+          if (!res.ok) {
+            const errData = await res.json().catch(() => ({}));
+            throw new Error(errData.error || `Failed to create ${resource}`);
+          }
           const createdRow = await res.json();
           setList((prev) => prev.map((it) => (it.id === id ? createdRow : it)));
         })
@@ -647,6 +680,18 @@ export const RestaurantProvider: React.FC<{ children: React.ReactNode }> = ({ ch
     [authFetch, addToast]
   );
 
+  const logActivity = useCallback(
+    (activity: Omit<ActivityLog, 'id' | 'timestamp'>) => {
+      const newActivity: ActivityLog = {
+        ...activity,
+        id: `act-${Date.now()}-${Math.random().toString(36).substr(2, 4)}`,
+        timestamp: new Date().toISOString(),
+      };
+      optimisticCreate('activities', newActivity, setActivities);
+    },
+    [optimisticCreate]
+  );
+
   // ============================================================================
   // AUTH METHODS
   // ============================================================================
@@ -678,7 +723,7 @@ export const RestaurantProvider: React.FC<{ children: React.ReactNode }> = ({ ch
           localStorage.setItem(AUTH_USER_KEY, JSON.stringify(data.user));
         } catch {}
 
-        refreshServerSync();
+        await refreshServerSync(data.token);
         return data.user;
       } catch (err: any) {
         setLastLoginError(err.message || 'Login failed');
@@ -833,6 +878,33 @@ export const RestaurantProvider: React.FC<{ children: React.ReactNode }> = ({ ch
       };
 
       const created = optimisticCreate('orders', newOrder, setOrders);
+
+      if (targetTable && targetTable.status !== 'Occupied') {
+        optimisticPatch(
+          'tables',
+          tableId,
+          {
+            status: 'Occupied',
+            currentGuests: targetTable.currentGuests > 0 ? targetTable.currentGuests : 2,
+            parties:
+              targetTable.parties && targetTable.parties.length > 0
+                ? targetTable.parties
+                : [
+                    {
+                      id: partyId || `party-${Date.now()}`,
+                      partyName: customerDetails?.name || 'Guests',
+                      name: customerDetails?.name || 'Guests',
+                      customerName: customerDetails?.name,
+                      customerPhone: customerDetails?.phone,
+                      guestCount: targetTable.currentGuests || 2,
+                      seatedAt: new Date().toISOString(),
+                    },
+                  ],
+          },
+          setTables
+        );
+      }
+
       setCarts((prev) => {
         const next = { ...prev };
         delete next[cartKey];
@@ -848,9 +920,17 @@ export const RestaurantProvider: React.FC<{ children: React.ReactNode }> = ({ ch
         message: `Sent to Kitchen for ${tableName}`,
         type: 'success',
       });
+
+      logActivity({
+        type: 'order_received',
+        title: `Order #${created.orderNumber} Placed`,
+        description: `${created.items.length} items sent for ${tableName}`,
+        iconType: 'order',
+      });
+
       return created;
     },
-    [carts, cartInstructions, tables, orders.length, currentUser, optimisticCreate, addToast]
+    [carts, cartInstructions, tables, orders.length, currentUser, optimisticCreate, optimisticPatch, addToast, logActivity]
   );
 
   const updateOrderStatus = useCallback(
@@ -885,7 +965,24 @@ export const RestaurantProvider: React.FC<{ children: React.ReactNode }> = ({ ch
       const updatedItems = order.items.map((it, idx) =>
         idx === itemIndex ? { ...it, status } : it
       );
-      optimisticPatch('orders', orderId, { items: updatedItems }, setOrders);
+
+      let newStatus = order.status;
+      const allDelivered =
+        updatedItems.length > 0 && updatedItems.every((it) => it.status === 'Delivered');
+      const allReady =
+        updatedItems.length > 0 &&
+        updatedItems.every((it) => it.status === 'Ready' || it.status === 'Delivered');
+      const anyPreparing = updatedItems.some((it) => it.status === 'Preparing');
+
+      if (allDelivered) {
+        newStatus = 'Delivered';
+      } else if (allReady) {
+        newStatus = 'Ready';
+      } else if (anyPreparing && order.status === 'Pending') {
+        newStatus = 'Preparing';
+      }
+
+      optimisticPatch('orders', orderId, { items: updatedItems, status: newStatus }, setOrders);
     },
     [orders, optimisticPatch]
   );
@@ -944,19 +1041,52 @@ export const RestaurantProvider: React.FC<{ children: React.ReactNode }> = ({ ch
   // ============================================================================
 
   const payBill = useCallback(
-    (billId: string, paymentMode: PaymentMode, details?: any): Payment | null => {
-      const bill = bills.find((b) => b.id === billId);
-      if (!bill) return null;
+    (billIdOrBill: string | Bill, paymentMode: PaymentMode, details?: any): Payment | null => {
+      let targetBill: Bill | undefined;
+      let isNewBill = false;
+
+      if (typeof billIdOrBill === 'object' && billIdOrBill !== null) {
+        targetBill = billIdOrBill;
+        isNewBill = !bills.some((b) => b.id === targetBill!.id);
+      } else {
+        targetBill = bills.find((b) => b.id === billIdOrBill);
+      }
+
+      if (!targetBill) {
+        console.warn('[payBill] No bill found or provided');
+        return null;
+      }
+
+      const billNumber = targetBill.billNumber || `BILL-${Date.now().toString().slice(-5)}`;
+      const paidAt = new Date().toISOString();
+      const updatedBill: Bill = {
+        ...targetBill,
+        billNumber,
+        status: 'Paid',
+        paymentMode,
+        paidAt,
+      };
+
+      if (isNewBill) {
+        optimisticCreate('bills', updatedBill, setBills);
+      } else {
+        optimisticPatch(
+          'bills',
+          targetBill.id,
+          { status: 'Paid', paymentMode, paidAt, billNumber },
+          setBills
+        );
+      }
 
       const paymentRecord: Payment = {
         id: `pay-${Date.now()}-${Math.random().toString(36).substr(2, 4)}`,
-        billId,
-        billNumber: bill.billNumber,
-        tableId: bill.tableId,
-        tableName: bill.tableName,
-        amount: bill.total,
+        billId: targetBill.id,
+        billNumber,
+        tableId: targetBill.tableId,
+        tableName: targetBill.tableName,
+        amount: targetBill.total ?? 0,
         paymentMode,
-        timestamp: new Date().toISOString(),
+        timestamp: paidAt,
         cashReceived: details?.cashReceived,
         cashChange: details?.cashChange,
         upiTxnId: details?.upiTxnId,
@@ -965,13 +1095,26 @@ export const RestaurantProvider: React.FC<{ children: React.ReactNode }> = ({ ch
       };
 
       const createdPayment = optimisticCreate('payments', paymentRecord, setPayments);
-      optimisticPatch('bills', billId, { status: 'Paid', paymentMode, paidAt: new Date().toISOString() }, setBills);
-      if (bill.tableId && bill.tableId !== 'direct') {
-        freeTable(bill.tableId);
+      if (targetBill.tableId && targetBill.tableId !== 'direct') {
+        freeTable(targetBill.tableId);
       }
+
+      if (targetBill.orderIds && targetBill.orderIds.length > 0) {
+        targetBill.orderIds.forEach((ordId) => {
+          optimisticPatch('orders', ordId, { billId: targetBill!.id, billed: true }, setOrders);
+        });
+      }
+
+      logActivity({
+        type: 'payment_received',
+        title: `Bill ${billNumber} Settled`,
+        description: `₹${targetBill.total ?? 0} settled via ${paymentMode}`,
+        iconType: 'payment',
+      });
+
       return createdPayment;
     },
-    [bills, optimisticCreate, optimisticPatch, freeTable]
+    [bills, optimisticCreate, optimisticPatch, freeTable, setOrders, logActivity]
   );
 
   const applyDiscount = useCallback(
@@ -1144,9 +1287,20 @@ export const RestaurantProvider: React.FC<{ children: React.ReactNode }> = ({ ch
     [stock, currentUser, optimisticCreate, useStockItem]
   );
 
-  const loadStarterStock = useCallback(() => {
-    addToast({ title: 'Seed Required', message: 'Run `npm run seed` in terminal to seed stock items into database.', type: 'info' });
-  }, [addToast]);
+  const loadStarterStock = useCallback(async () => {
+    try {
+      const res = await authFetch('/api/seed', { method: 'POST' });
+      if (res.ok) {
+        addToast({ title: 'Starter Stock Loaded', message: 'Standard restaurant inventory items seeded successfully.', type: 'success' });
+        await refreshServerSync();
+      } else {
+        const err = await res.json().catch(() => ({}));
+        throw new Error(err.error || 'Failed to seed stock');
+      }
+    } catch (err: any) {
+      addToast({ title: 'Load Failed', message: err.message, type: 'error' });
+    }
+  }, [authFetch, addToast, refreshServerSync]);
 
   // ============================================================================
   // EXPENSES
@@ -1199,9 +1353,20 @@ export const RestaurantProvider: React.FC<{ children: React.ReactNode }> = ({ ch
     [optimisticDelete]
   );
 
-  const loadStarterMenu = useCallback(() => {
-    addToast({ title: 'Seed Required', message: 'Run `npm run seed` in terminal to seed menu items into database.', type: 'info' });
-  }, [addToast]);
+  const loadStarterMenu = useCallback(async () => {
+    try {
+      const res = await authFetch('/api/seed', { method: 'POST' });
+      if (res.ok) {
+        addToast({ title: 'Starter Menu Loaded', message: 'Full restaurant menu items seeded successfully.', type: 'success' });
+        await refreshServerSync();
+      } else {
+        const err = await res.json().catch(() => ({}));
+        throw new Error(err.error || 'Failed to seed menu');
+      }
+    } catch (err: any) {
+      addToast({ title: 'Load Failed', message: err.message, type: 'error' });
+    }
+  }, [authFetch, addToast, refreshServerSync]);
 
   // ============================================================================
   // STAFF ACTIONS
@@ -1435,6 +1600,7 @@ export const RestaurantProvider: React.FC<{ children: React.ReactNode }> = ({ ch
         resetDemoData,
         wipeAllSystemData,
         refreshServerSync,
+        logActivity,
         toasts,
         addToast,
         removeToast,
