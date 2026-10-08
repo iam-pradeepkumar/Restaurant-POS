@@ -477,7 +477,6 @@ export const BillingView: React.FC = () => {
         taxAmount: computedTax,
         total: computedTotal,
         status: 'Open',
-        createdAt: new Date().toISOString(),
       };
     }
 
@@ -493,7 +492,11 @@ export const BillingView: React.FC = () => {
     const currentCustName = customName || detectedCustomerName || billToSettle.customerName;
     const currentCustPhone = customPhone || detectedCustomerPhone || billToSettle.customerPhone;
 
-    const paymentResult = payBill(billToSettle, mode, details);
+    const paymentResult = payBill(billToSettle.id, mode, {
+      ...details,
+      tableId: currentTable?.id,
+      fallbackBill: billToSettle,
+    });
     if (paymentResult) {
       setShowCashModal(false);
       setShowUpiModal(false);
@@ -618,7 +621,10 @@ export const BillingView: React.FC = () => {
     );
 
     if (created) {
-      payBill(created, mode, details);
+      payBill(created.id, mode, {
+        ...details,
+        fallbackBill: created,
+      });
       setShowDirectBillModal(false);
       setShowDirectSplitModal(false);
 
@@ -1641,8 +1647,8 @@ export const BillingView: React.FC = () => {
 
                 {/* 3 Settlement Buttons (Cash, UPI, Cash & UPI) + Direct Thermal Print Button */}
                 {(() => {
-                  const isTableBillingLocked = Boolean(
-                    currentTable && currentTable.status === 'Active' && !cashierOverrideUnlock && tableOrders.length > 0
+                  const isFoodCooking = Boolean(
+                    currentTable && currentTable.status === 'Active' && tableOrders.some(o => o.status === 'Pending' || o.status === 'Preparing')
                   );
 
                   return (
@@ -1651,8 +1657,11 @@ export const BillingView: React.FC = () => {
                         {/* Button 1: Cash */}
                         <button
                           type="button"
-                          disabled={computedTotal <= 0 || isTableBillingLocked}
-                          onClick={() => setShowCashModal(true)}
+                          disabled={computedTotal <= 0}
+                          onClick={() => {
+                            setCashReceived(computedTotal);
+                            setShowCashModal(true);
+                          }}
                           className="py-3 px-3 rounded-2xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 disabled:cursor-not-allowed text-white font-bold text-xs flex items-center justify-center gap-2 shadow-sm transition-all active:scale-98 cursor-pointer"
                         >
                           <Banknote className="w-4 h-4" />
@@ -1662,10 +1671,10 @@ export const BillingView: React.FC = () => {
                         {/* Button 2: UPI */}
                         <button
                           type="button"
-                          disabled={computedTotal <= 0 || isTableBillingLocked}
+                          disabled={computedTotal <= 0}
                           onClick={() => {
                             setUpiReceived(computedTotal);
-                            setUpiTxnRef('');
+                            setUpiTxnRef(`UPI-${Date.now().toString().slice(-6)}`);
                             setShowUpiModal(true);
                           }}
                           className="py-3 px-3 rounded-2xl bg-blue-600 hover:bg-blue-500 disabled:opacity-40 disabled:cursor-not-allowed text-white font-bold text-xs flex items-center justify-center gap-2 shadow-sm transition-all active:scale-98 cursor-pointer"
@@ -1677,8 +1686,14 @@ export const BillingView: React.FC = () => {
                         {/* Button 3: Cash & UPI (Split) */}
                         <button
                           type="button"
-                          disabled={computedTotal <= 0 || isTableBillingLocked}
-                          onClick={() => setShowSplitModal(true)}
+                          disabled={computedTotal <= 0}
+                          onClick={() => {
+                            const half = Math.floor(computedTotal / 2);
+                            setSplitCashAmount(half);
+                            setSplitUpiAmount(computedTotal - half);
+                            setSplitCashReceived(half);
+                            setShowSplitModal(true);
+                          }}
                           className="py-3 px-3 rounded-2xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-40 disabled:cursor-not-allowed text-white font-bold text-xs flex items-center justify-center gap-2 shadow-sm transition-all active:scale-98 cursor-pointer"
                         >
                           <Split className="w-4 h-4" />
@@ -1686,11 +1701,11 @@ export const BillingView: React.FC = () => {
                         </button>
                       </div>
 
-                      {isTableBillingLocked && (
-                        <div className="pt-1.5 text-center">
-                          <p className="text-xs font-semibold text-amber-700 flex items-center justify-center gap-1.5">
-                            <Clock className="w-3.5 h-3.5" />
-                            <span>Table is dining. Cashier payment unlocks after waiter delivers dishes and sends bill.</span>
+                      {isFoodCooking && (
+                        <div className="pt-1 text-center">
+                          <p className="text-[11px] font-medium text-amber-700 flex items-center justify-center gap-1.5">
+                            <Clock className="w-3.5 h-3.5 text-amber-600" />
+                            <span>Dishes cooking in kitchen • Cashier can settle payment whenever customer requests</span>
                           </p>
                         </div>
                       )}

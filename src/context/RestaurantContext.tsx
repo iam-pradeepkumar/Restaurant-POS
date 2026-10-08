@@ -219,6 +219,8 @@ interface RestaurantContextType {
       upiTxnId?: string;
       splitCashAmount?: number;
       splitUpiAmount?: number;
+      tableId?: string;
+      fallbackBill?: Bill;
     }
   ) => Payment | null;
   applyDiscount: (
@@ -318,16 +320,17 @@ const getStoredDeletedIds = (): Set<string> => {
   return new Set();
 };
 
-// Purge any stale mock data previously cached in browser localStorage on Render or other domains
-const MOCK_CLEANSED_FLAG = 'vaananba_mock_purged_v2';
+// Purge any yesterday/stale test data previously cached in browser localStorage on Render or other domains
+const MOCK_CLEANSED_FLAG = 'vaananba_mock_purged_v8';
 if (typeof window !== 'undefined') {
   try {
     if (localStorage.getItem(MOCK_CLEANSED_FLAG) !== 'true') {
-      localStorage.removeItem(STORAGE_KEYS.MENU);
-      localStorage.removeItem(STORAGE_KEYS.STOCK);
       localStorage.removeItem(STORAGE_KEYS.ORDERS);
       localStorage.removeItem(STORAGE_KEYS.BILLS);
       localStorage.removeItem(STORAGE_KEYS.PAYMENTS);
+      localStorage.removeItem(STORAGE_KEYS.CARTS);
+      localStorage.removeItem(STORAGE_KEYS.CART_INSTRUCTIONS);
+      localStorage.removeItem(STORAGE_KEYS.ACTIVITIES);
       localStorage.setItem(MOCK_CLEANSED_FLAG, 'true');
     }
   } catch {}
@@ -2758,15 +2761,47 @@ export const RestaurantProvider: React.FC<{ children: React.ReactNode }> = ({ ch
         upiTxnId?: string;
         splitCashAmount?: number;
         splitUpiAmount?: number;
+        tableId?: string;
+        fallbackBill?: Bill;
       }
     ): Payment | null => {
-      const bill = bills.find((b) => b.id === billId);
+      let bill = bills.find((b) => b.id === billId);
+      if (!bill && details?.fallbackBill) {
+        bill = details.fallbackBill;
+      }
+      if (!bill && details?.tableId) {
+        bill = bills.find((b) => b.tableId === details.tableId && b.status === 'Open');
+      }
+      if (!bill) {
+        // Construct fallback bill if table orders exist
+        const targetTable = tables.find((t) => t.id === (details?.tableId || billId));
+        if (targetTable) {
+          const tOrders = orders.filter((o) => o.tableId === targetTable.id && o.status !== 'Cancelled');
+          const subtotal = tOrders.reduce((sum, o) => sum + (o.items || []).reduce((s, it) => s + (Number(it.price) || 0) * (Number(it.quantity) || 1), 0), 0);
+          bill = {
+            id: billId.startsWith('bill-') ? billId : `bill-${Date.now()}`,
+            tableId: targetTable.id,
+            tableName: targetTable.name,
+            orderIds: tOrders.map((o) => o.id),
+            subtotal,
+            discountType: 'flat',
+            discountValue: 0,
+            discountAmount: 0,
+            taxPercent: 0,
+            taxAmount: 0,
+            total: subtotal,
+            status: 'Open',
+            customerName: targetTable.customerName || '',
+            customerPhone: targetTable.customerPhone || '',
+          };
+        }
+      }
       if (!bill) return null;
 
       const paymentId = `pay-${Date.now()}`;
       const newPayment: Payment = {
         id: paymentId,
-        billId,
+        billId: bill.id,
         tableId: bill.tableId,
         tableName: bill.tableName,
         customerName: bill.customerName,
@@ -2793,11 +2828,11 @@ export const RestaurantProvider: React.FC<{ children: React.ReactNode }> = ({ ch
       const updatedOrders = orders.map((o) => {
         if (
           paidOrderIds.has(o.id) ||
-          (o.tableId === bill.tableId && (!o.billId || o.billId === billId) && (!bill.partyId || o.partyId === bill.partyId))
+          (o.tableId === bill!.tableId && (!o.billId || o.billId === bill!.id) && (!bill!.partyId || o.partyId === bill!.partyId))
         ) {
           return {
             ...o,
-            billId: bill.id,
+            billId: bill!.id,
             status: (o.status === 'Cancelled' ? 'Cancelled' : 'Delivered') as OrderStatus,
           };
         }
@@ -2805,8 +2840,10 @@ export const RestaurantProvider: React.FC<{ children: React.ReactNode }> = ({ ch
       });
       setOrders(updatedOrders);
 
+      let foundInExisting = false;
       const updatedBills = bills.map((b) => {
-        if (b.id === billId) {
+        if (b.id === bill!.id) {
+          foundInExisting = true;
           return {
             ...b,
             status: 'Paid' as const,
@@ -2820,6 +2857,18 @@ export const RestaurantProvider: React.FC<{ children: React.ReactNode }> = ({ ch
         }
         return b;
       });
+      if (!foundInExisting) {
+        updatedBills.unshift({
+          ...bill,
+          status: 'Paid' as const,
+          paymentMode,
+          paymentId,
+          splitCashAmount: details?.splitCashAmount,
+          splitUpiAmount: details?.splitUpiAmount,
+          paidAt: new Date().toISOString(),
+          cashierName: currentUser?.name || 'Cashier',
+        });
+      }
       setBills(updatedBills);
 
       // Handle table freeing / party departure:
