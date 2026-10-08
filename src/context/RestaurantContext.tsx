@@ -3442,27 +3442,59 @@ export const RestaurantProvider: React.FC<{ children: React.ReactNode }> = ({ ch
 
   const deleteOrder = useCallback(
     (id: string) => {
+      const targetOrder = orders.find((o) => o.id === id);
       const updatedOrders = orders.filter((o) => o.id !== id);
       setOrders(updatedOrders);
       localStorage.setItem(STORAGE_KEYS.ORDERS, JSON.stringify(updatedOrders));
-      broadcastSync({ orders: updatedOrders });
+
+      let updatedBills = bills;
+      if (targetOrder?.billId) {
+        const bill = bills.find((b) => b.id === targetOrder.billId);
+        if (bill) {
+          const remainingBillOrders = updatedOrders.filter((o) => bill.orderIds?.includes(o.id));
+          if (remainingBillOrders.length === 0) {
+            updatedBills = bills.filter((b) => b.id !== targetOrder.billId);
+            setBills(updatedBills);
+            localStorage.setItem(STORAGE_KEYS.BILLS, JSON.stringify(updatedBills));
+          }
+        }
+      }
+
+      let updatedPayments = payments;
+      if (updatedOrders.length === 0) {
+        updatedPayments = [];
+        setPayments([]);
+        localStorage.setItem(STORAGE_KEYS.PAYMENTS, JSON.stringify([]));
+      }
+
+      broadcastSync({ orders: updatedOrders, bills: updatedBills, payments: updatedPayments });
       deleteDocument('orders', id);
+      if (targetOrder?.billId && updatedBills !== bills) {
+        deleteDocument('bills', targetOrder.billId);
+      }
+
       addToast({
         title: 'Order Deleted',
-        message: 'Order has been removed from the system ledger.',
+        message: 'Order and associated bill/payment records have been updated.',
         type: 'success',
       });
     },
-    [orders, broadcastSync, addToast]
+    [orders, bills, payments, broadcastSync, addToast]
   );
 
   const clearAllOrders = useCallback(() => {
     setOrders([]);
+    setBills([]);
+    setPayments([]);
+    setCancellations([]);
     localStorage.setItem(STORAGE_KEYS.ORDERS, JSON.stringify([]));
-    broadcastSync({ orders: [] });
+    localStorage.setItem(STORAGE_KEYS.BILLS, JSON.stringify([]));
+    localStorage.setItem(STORAGE_KEYS.PAYMENTS, JSON.stringify([]));
+    localStorage.setItem(STORAGE_KEYS.CANCELLATIONS, JSON.stringify([]));
+    broadcastSync({ orders: [], bills: [], payments: [], cancellations: [] });
     addToast({
       title: 'All Orders Cleared',
-      message: 'All orders have been cleared from the dashboard ledger.',
+      message: 'All orders, bills, and payments have been cleared from the dashboard ledger.',
       type: 'success',
     });
   }, [broadcastSync, addToast]);

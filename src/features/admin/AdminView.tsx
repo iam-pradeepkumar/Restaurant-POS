@@ -194,14 +194,13 @@ export const AdminView: React.FC = () => {
     if (isNaN(d.getTime())) return false;
     return getLocalDateStr(d) === todayStr;
   };
-  const todaySales = payments
+  const todaySales = orders.filter((o) => isToday(o.createdAt)).length === 0 ? 0 : payments
     .filter((p) => {
       if (!isToday(p.timestamp)) return false;
       const bill = bills.find((b) => b.id === p.billId);
-      if (!bill) return true;
-      const billOrders = orders.filter((o) => bill.orderIds?.includes(o.id));
-      if (billOrders.length === 0) return true;
-      return billOrders.every((o) => isToday(o.createdAt));
+      if (!bill) return false;
+      const billOrders = orders.filter((o) => bill.orderIds?.includes(o.id) && isToday(o.createdAt));
+      return billOrders.length > 0;
     })
     .reduce((sum, p) => sum + (Number(p.amount) || 0), 0);
   const todayOrdersCount = orders.filter((o) => isToday(o.createdAt)).length;
@@ -305,7 +304,7 @@ export const AdminView: React.FC = () => {
     Soups: '#10B981',
   };
   const categoryDonutData =
-    Object.keys(categoryCounts).length > 0
+    orders.length > 0 && totalCatItems > 0
       ? Object.entries(categoryCounts).map(([name, count], idx) => ({
           name,
           value: totalCatItems > 0 ? Math.round((count / totalCatItems) * 100) : 0,
