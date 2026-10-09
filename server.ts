@@ -2,6 +2,8 @@ import express, { Request, Response } from 'express';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import fs from 'fs';
+import compression from 'compression';
+import multer from 'multer';
 import { createClient } from '@supabase/supabase-js';
 import {
   INITIAL_TABLES,
@@ -153,6 +155,36 @@ const isProduction =
 
 // Support JSON bodies up to 15MB
 app.use(express.json({ limit: '15mb' }));
+app.use(compression());
+
+// File upload handling for logos and images
+const uploadDir = path.join(__dirname, 'public', 'uploads');
+if (!fs.existsSync(uploadDir)) {
+  fs.mkdirSync(uploadDir, { recursive: true });
+}
+const uploadStorage = multer.diskStorage({
+  destination: (_req, _file, cb) => cb(null, uploadDir),
+  filename: (_req, file, cb) => {
+    const uniqueSuffix = Date.now() + '-' + Math.round(Math.random() * 1e9);
+    const ext = path.extname(file.originalname) || '.jpg';
+    cb(null, 'logo-' + uniqueSuffix + ext);
+  },
+});
+const upload = multer({ storage: uploadStorage, limits: { fileSize: 5 * 1024 * 1024 } });
+
+app.post('/api/uploads', upload.single('file'), (req: Request, res: Response) => {
+  try {
+    if (!req.file) {
+      return res.status(400).json({ error: 'No file uploaded' });
+    }
+    const fileUrl = `/uploads/${req.file.filename}`;
+    return res.json({ url: fileUrl });
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message || 'Upload failed' });
+  }
+});
+
+app.use('/uploads', express.static(uploadDir));
 
 // CORS & cache control for reliable real-time cross-device sync
 app.use((req, res, next) => {

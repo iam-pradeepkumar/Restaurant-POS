@@ -81,36 +81,44 @@ export function resizeAndCompressImage(
 export async function uploadImageFile(
   file: File,
   token?: string | null,
-  maxDimension = 800,
-  quality = 0.8
+  maxDimension = 250,
+  quality = 0.7
 ): Promise<string> {
   const compressedBlob = await resizeAndCompressImage(file, maxDimension, quality);
   const ext = file.type === 'image/png' ? 'png' : file.type === 'image/webp' ? 'webp' : 'jpg';
   const formData = new FormData();
   formData.append('file', compressedBlob, `upload-${Date.now()}.${ext}`);
 
-  const headers: Record<string, string> = {};
-  if (token) {
-    headers['Authorization'] = `Bearer ${token}`;
-  } else if (typeof window !== 'undefined') {
-    const storedToken = localStorage.getItem('vaa_pos_auth_token');
-    if (storedToken) headers['Authorization'] = `Bearer ${storedToken}`;
+  try {
+    const headers: Record<string, string> = {};
+    if (token) {
+      headers['Authorization'] = `Bearer ${token}`;
+    } else if (typeof window !== 'undefined') {
+      const storedToken = localStorage.getItem('vaa_pos_auth_token');
+      if (storedToken) headers['Authorization'] = `Bearer ${storedToken}`;
+    }
+
+    const res = await fetch('/api/uploads', {
+      method: 'POST',
+      headers,
+      body: formData,
+    });
+
+    if (res.ok) {
+      const data = await res.json();
+      if (data.url) return data.url;
+    }
+  } catch (err) {
+    console.warn('Server upload failed, falling back to data URL:', err);
   }
 
-  const res = await fetch('/api/uploads', {
-    method: 'POST',
-    headers,
-    body: formData,
+  // Fallback: convert compressed blob to data URL
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result as string);
+    reader.onerror = (error) => reject(error);
+    reader.readAsDataURL(compressedBlob);
   });
-
-  if (!res.ok) {
-    const errData = await res.json().catch(() => ({}));
-    throw new Error(errData.error || `Upload failed with HTTP ${res.status}`);
-  }
-
-  const data = await res.json();
-  if (!data.url) throw new Error('Server returned empty image URL');
-  return data.url;
 }
 
 // Backwards-compatible alias that now uploads and returns URL instead of base64
