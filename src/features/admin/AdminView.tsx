@@ -458,12 +458,12 @@ export const AdminView: React.FC = () => {
   const [newStockUnit, setNewStockUnit] = useState<string>('kg');
   const [newStockCustomUnit, setNewStockCustomUnit] = useState<string>('');
   const [newStockAlert, setNewStockAlert] = useState<number>(5);
-  const [newStockUnitPrice, setNewStockUnitPrice] = useState<number>(50);
+  const [newStockTotalPrice, setNewStockTotalPrice] = useState<number>(0);
   const [newStockPhoto, setNewStockPhoto] = useState<string>('');
 
   const [stockToRestock, setStockToRestock] = useState<StockItem | null>(null);
   const [restockAmount, setRestockAmount] = useState<number>(10);
-  const [restockUnitCost, setRestockUnitCost] = useState<number>(0);
+  const [restockTotalCost, setRestockTotalCost] = useState<number>(0);
   const [restockSupplier, setRestockSupplier] = useState<string>('Direct Market');
 
   const [stockToEdit, setStockToEdit] = useState<StockItem | null>(null);
@@ -695,7 +695,7 @@ export const AdminView: React.FC = () => {
   const handleOpenRestockModal = (stk: StockItem) => {
     setStockToRestock(stk);
     setRestockAmount(10);
-    setRestockUnitCost(stk.unitPrice || 0);
+    setRestockTotalCost(Math.round(10 * (stk.unitPrice || 0)));
     setRestockSupplier('Local Mandi / Vendor');
   };
 
@@ -6085,29 +6085,19 @@ export const AdminView: React.FC = () => {
                 />
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    Cost per {stockToRestock.unit} (₹)
-                  </label>
-                  <input
-                    type="number"
-                    min={0}
-                    step="any"
-                    value={restockUnitCost}
-                    onChange={(e) => setRestockUnitCost(Math.max(0, Number(e.target.value)))}
-                    className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-900"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    Total Inward Cost
-                  </label>
-                  <div className="p-2.5 bg-emerald-50 border border-emerald-200 rounded-xl text-xs font-black text-emerald-800">
-                    {formatINR(restockAmount * restockUnitCost)}
-                  </div>
-                </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  Total Stock Price (₹)
+                </label>
+                <input
+                  type="number"
+                  min={0}
+                  step="any"
+                  value={restockTotalCost}
+                  onChange={(e) => setRestockTotalCost(Math.max(0, Number(e.target.value)))}
+                  className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-900"
+                  placeholder="0"
+                />
               </div>
 
               <div>
@@ -6144,10 +6134,14 @@ export const AdminView: React.FC = () => {
                 className="flex-1"
                 onClick={() => {
                   if (restockAmount > 0) {
+                    const computedUnitCost =
+                      restockTotalCost > 0
+                        ? restockTotalCost / restockAmount
+                        : undefined;
                     restockStockItem(
                       stockToRestock.id,
                       restockAmount,
-                      restockUnitCost > 0 ? restockUnitCost : undefined,
+                      computedUnitCost,
                       restockSupplier.trim() || undefined
                     );
                     addToast({
@@ -8116,14 +8110,14 @@ export const AdminView: React.FC = () => {
 
               <div className="mt-3">
                 <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  Unit Purchase Price (₹)
+                  Total Stock Price (₹)
                 </label>
                 <input
                   type="number"
                   min={0}
                   step="any"
-                  value={newStockUnitPrice}
-                  onChange={(e) => setNewStockUnitPrice(Number(e.target.value))}
+                  value={newStockTotalPrice}
+                  onChange={(e) => setNewStockTotalPrice(Number(e.target.value))}
                   className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-900"
                   placeholder="0"
                 />
@@ -8140,13 +8134,17 @@ export const AdminView: React.FC = () => {
                 onClick={() => {
                   if (newStockName.trim()) {
                     const finalUnit = newStockUnit === 'custom' ? newStockCustomUnit.trim() || 'unit' : newStockUnit;
+                    const calculatedUnitPrice =
+                      newStockQty > 0
+                        ? Number(((Number(newStockTotalPrice) || 0) / newStockQty).toFixed(2))
+                        : Number(newStockTotalPrice) || 0;
                     addStockItem({
                       name: newStockName.trim(),
                       category: newStockCat,
                       quantity: newStockQty,
                       unit: finalUnit,
                       alertLevel: newStockAlert,
-                      unitPrice: Number(newStockUnitPrice) || 0,
+                      unitPrice: calculatedUnitPrice,
                       image: newStockPhoto || 'https://images.unsplash.com/photo-1596040033229-a9821ebd058d?auto=format&fit=crop&w=200&q=80',
                     });
                     addToast({
@@ -8156,6 +8154,7 @@ export const AdminView: React.FC = () => {
                     });
                     setNewStockName('');
                     setNewStockPhoto('');
+                    setNewStockTotalPrice(0);
                     setShowAddStockModal(false);
                   }
                 }}
