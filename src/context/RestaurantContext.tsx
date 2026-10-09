@@ -3242,9 +3242,10 @@ export const RestaurantProvider: React.FC<{ children: React.ReactNode }> = ({ ch
       // Recalculate bill
       let savedBill: Bill | undefined;
       const updatedBills = bills.map((b) => {
-        if (b.id === targetOrder.billId || b.orderIds.includes(orderId)) {
+        const bOrderIds = b.orderIds || [];
+        if (b.id === targetOrder.billId || bOrderIds.includes(orderId)) {
           const remainingBillOrders = updatedOrders.filter(
-            (o) => b.orderIds.includes(o.id) && o.status !== 'Cancelled'
+            (o) => bOrderIds.includes(o.id) && o.status !== 'Cancelled'
           );
           const newSubtotal = remainingBillOrders.reduce(
             (sum, ord) => sum + (ord.items || []).reduce((iSum, it) => iSum + it.price * it.quantity, 0),
@@ -3375,9 +3376,10 @@ export const RestaurantProvider: React.FC<{ children: React.ReactNode }> = ({ ch
       // Recalculate bill
       let savedBill: Bill | undefined;
       const updatedBills = bills.map((b) => {
-        if (b.id === targetOrder.billId || b.orderIds.includes(orderId)) {
+        const bOrderIds = b.orderIds || [];
+        if (b.id === targetOrder.billId || bOrderIds.includes(orderId)) {
           const remainingBillOrders = updatedOrders.filter(
-            (o) => b.orderIds.includes(o.id) && o.status !== 'Cancelled'
+            (o) => bOrderIds.includes(o.id) && o.status !== 'Cancelled'
           );
           const newSubtotal = remainingBillOrders.reduce(
             (sum, ord) => sum + (ord.items || []).reduce((iSum, it) => iSum + it.price * it.quantity, 0),

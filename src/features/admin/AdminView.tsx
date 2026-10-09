@@ -387,7 +387,7 @@ export const AdminView: React.FC = () => {
     setEditMenuName(item.name);
     setEditMenuCat(item.category);
     setEditMenuPrice(item.price);
-    setEditMenuVeg(item.isVeg);
+    setEditMenuVeg(Boolean(item.isVeg));
     setEditMenuAvailable(item.available);
     setEditMenuDesc(item.description || '');
     setEditMenuVariant(item.variant || 'Regular');
@@ -1236,7 +1236,7 @@ export const AdminView: React.FC = () => {
         const cancelRows = pdfCancellations.map((c) => {
           const itemDesc =
             c.type === 'full_order'
-              ? `Full Order #${c.orderNumber} (${c.items.length} items)`
+              ? `Full Order #${c.orderNumber} (${(c.items || []).length} items)`
               : (c.items || []).map((it) => `${it.quantity}x ${it.name}`).join(', ') || 'Voided Dish';
 
           return [
@@ -1977,7 +1977,7 @@ export const AdminView: React.FC = () => {
             `#${c.id.slice(-6).toUpperCase()}`,
             c.cancelledAt || '',
             `#${c.orderNumber}`,
-            c.type,
+            c.type || 'item',
             itemDesc,
             String(c.totalAmount || 0),
             c.cancelledBy || 'Cashier',
@@ -5443,7 +5443,7 @@ export const AdminView: React.FC = () => {
                                   +{rec.quantityAdded} {rec.unit}
                                 </td>
                                 <td className="py-3 px-4 text-right text-slate-600">
-                                  {rec.unitPrice > 0 ? formatINR(rec.unitPrice) : '—'}
+                                  {(Number(rec.unitPrice || 0)) > 0 ? formatINR(Number(rec.unitPrice || 0)) : '—'}
                                 </td>
                                 <td className="py-3 px-4 text-right font-black text-slate-900">
                                   {formatINR(rec.totalCost)}
